@@ -1251,7 +1251,7 @@ describe('alerts widget helpers (pure)', () => {
 
   test('alertsCfg: defaults, limits, and bad input are rejected without throwing', () => {
     const d = Wd.alertsCfg(undefined);
-    assert.deepEqual(d, { name: '', source: 'alertsinua', token: '', pinned: [], focus: true, threat: 'drone', speeds: Wd.THREAT_SPEEDS, useTracks: false, trackSpeeds: Wd.TRACK_SPEEDS, manualFrom: '', manualSetAt: undefined, places: [], notify: false, sound: false });
+    assert.deepEqual(d, { name: '', source: 'alertsinua', token: '', pinned: [], pinnedRaions: [], raionMode: false, focus: true, threat: 'drone', speeds: Wd.THREAT_SPEEDS, useTracks: false, trackSpeeds: Wd.TRACK_SPEEDS, manualFrom: '', manualSetAt: undefined, places: [], notify: false, sound: false });
     assert.equal(Wd.alertsCfg({ source: 'kudyletyt' }).source, 'kudyletyt'); assert.equal(Wd.alertsCfg({ source: 'nope' }).source, 'alertsinua');
     const c = Wd.alertsCfg({
       token: '  secret  ', pinned: ['kyiv-city', 'bogus', 'kyiv-city', 'kharkiv', 'lviv', 'odesa', 'sumy', 'poltava', 'dnipropetrovsk'],
@@ -1269,6 +1269,23 @@ describe('alerts widget helpers (pure)', () => {
     const t = Wd.alertsCfg({ useTracks: true, trackSpeeds: { drone: 'x', jet: 600 } });
     assert.equal(t.useTracks, true); assert.equal(t.trackSpeeds.drone, Wd.TRACK_SPEEDS.drone); assert.equal(t.trackSpeeds.jet, 600);
     assert.equal(Wd.alertsCfg({}).useTracks, false);
+    const real = Object.keys(Wd.GEO_RAION_PATHS).slice(0, 8);
+    const rc = Wd.alertsCfg({ pinnedRaions: [...real, ...real, 'not-a-real-id'] });
+    assert.equal(rc.pinnedRaions.length, Wd.RAION_PINNED_MAX, 'capped, duplicates and unknown ids dropped, same as oblast pins');
+    assert.deepEqual(rc.pinnedRaions, real.slice(0, Wd.RAION_PINNED_MAX));
+  });
+
+  test('raionsInOblast: the raion region ids (with geometry) that sit inside one oblast', () => {
+    const lookup = { '107': 'poltava', '108': 'poltava', '42': 'dnipropetrovsk' };
+    assert.deepEqual(Wd.raionsInOblast('poltava', lookup).sort(), ['107', '108']);
+    assert.deepEqual(Wd.raionsInOblast('lviv', lookup), []);
+  });
+
+  test('fitBounds accepts raion region ids too, not just oblast ids', () => {
+    const rid = Object.keys(Wd.GEO_RAION_BBOX)[0];
+    const [rx0, ry0, rx1, ry1] = Wd.fitBounds([rid], 0);
+    assert.ok((rx1 - rx0) * (ry1 - ry0) > 0, 'a real box comes back for a raion id');
+    assert.deepEqual(Wd.fitBounds(['nope-not-real']), [0, 0, Wd.ALERTS_SPACE.w, Wd.ALERTS_SPACE.h], 'an unknown id falls back to the whole map');
   });
 
   test('bearingDeg and bearingGap: compass direction between two points, and the signed angle between two bearings', () => {
@@ -1623,6 +1640,28 @@ describe('widgets in the app (jsdom)', () => {
         assert.match(t.querySelector('.al-pins').textContent, /Kyiv \(city\): No alert/);
         assert.match(t.querySelector('.al-eta').textContent, /No incoming estimate/);
         assert.match(t.querySelector('.ts').textContent, /alerts\.in\.ua/);
+        assert.ok(t.querySelectorAll('svg.al-map .al-o')[0].getAttribute('d'), 'oblasts are drawn as real outlines, not dots');
+        assert.match(t.querySelector('.al-credit').textContent, /OpenStreetMap/);
+      } finally { await a.close(); }
+    });
+
+    test('the map zooms and pans to fit the pinned oblast(s), and stays full width with nothing pinned or focus off', async () => {
+      const a = await boot(withTiles({ type: 'alerts', cfg: { token: 'tok123' } }), alertsNet(ONE_RED));
+      try {
+        await settle(80);
+        const g = () => tile(a, 'alerts').querySelector('svg.al-map .al-zoom');
+        assert.match(g().style.transform, /scale\(1(\.0+)?\)/, 'nothing pinned: the whole country, no zoom');
+        const lviv = tile(a, 'alerts').querySelector('svg.al-map .al-o[aria-label^="Lviv"]');
+        lviv.dispatchEvent(new a.w.Event('click', { bubbles: true }));
+        const scale1 = +g().style.transform.match(/scale\(([\d.]+)\)/)[1];
+        assert.ok(scale1 > 1, 'one small oblast pinned: zoomed in');
+        tile(a, 'alerts').querySelector('svg.al-map .al-o[aria-label^="Kharkiv"]').dispatchEvent(new a.w.Event('click', { bubbles: true }));
+        const scale2 = +g().style.transform.match(/scale\(([\d.]+)\)/)[1];
+        assert.ok(scale2 < scale1 && scale2 >= 1, 'a second, distant oblast pinned: zooms back out to fit both');
+        menuConfigure(a, 'alerts');
+        [...a.w.document.querySelectorAll('.mbox .fr.chk')].find(r => r.textContent.startsWith('Dim the rest')).querySelector('input').checked = false;
+        saveBtn(a).click(); await settle(80);
+        assert.match(g().style.transform, /scale\(1(\.0+)?\)/, 'focus off: whole country again, even with oblasts pinned');
       } finally { await a.close(); }
     });
 
@@ -1712,26 +1751,125 @@ describe('widgets in the app (jsdom)', () => {
       } finally { await a.close(); }
     });
 
-    test('kudyletyt.com as the oblast-status source: no token needed, whole-oblast "State" rows match by name, sub-oblast rows are ignored', async () => {
+    test('with several pinned oblasts, each shows its own estimate and its own line — not just the one most urgent oblast', async () => {
+      const dnipro = Wd.OBLAST_BY_ID['dnipropetrovsk'], lviv = Wd.OBLAST_BY_ID['lviv'];
+      const h1 = Wd.bearingDeg({ lat: 46.6, lon: 33.0 }, Wd.OBLASTS[dnipro]);           // a track heading at Dnipropetrovsk
+      const h2 = Wd.bearingDeg({ lat: 49.9, lon: 22.2 }, Wd.OBLASTS[lviv]);             // a second, unrelated track heading at Lviv
+      const feed = { tracks: [
+        { id: 'T1', type: 'jet', status: 'active', heading: h1, pts: [{ t: Date.now() - 5 * 60000, pt: [33.0, 46.6] }] },
+        { id: 'T2', type: 'drone', status: 'active', heading: h2, pts: [{ t: Date.now() - 20 * 60000, pt: [22.2, 49.9] }] },
+      ] };
+      const net = w => {
+        w.fetch = async u => { u = String(u); if (u.includes('alerts.in.ua')) return { ok: true, text: async () => JSON.stringify('N'.repeat(27)) }; if (u.includes('kudyletyt.com')) return { ok: true, json: async () => feed }; throw new Error('unexpected url ' + u); };
+      };
+      const a = await boot(withTiles({ type: 'alerts', cfg: { token: 'tok123', pinned: ['dnipropetrovsk', 'lviv'], useTracks: true } }), net);
+      try {
+        await settle(80);
+        const t = tile(a, 'alerts');
+        const rows = [...t.querySelectorAll('.al-pin-row')];
+        assert.equal(rows.length, 2);
+        const dniproRow = rows.find(r => r.textContent.includes('Dnipropetrovsk'));
+        const lvivRow = rows.find(r => r.textContent.includes('Lviv'));
+        assert.match(dniproRow.querySelector('.al-eta').textContent, /Possible alert in \d+–\d+ min/, 'Dnipropetrovsk has its own incoming estimate');
+        assert.match(lvivRow.querySelector('.al-eta').textContent, /Possible alert in \d+–\d+ min/, 'Lviv (the second, less urgent pin) also keeps its own estimate — the fix for the reported bug');
+        assert.equal(t.querySelectorAll('svg.al-map .al-line').length, 2, 'one line per pinned oblast that has an incoming estimate, not just the most urgent one');
+      } finally { await a.close(); }
+    });
+
+    test('kudyletyt.com as the oblast-status source: no token needed, matched by region id against its full hierarchy (oblast, raion, hromada)', async () => {
       const feed = [
-        { regionId: '9999', regionName: 'Автономна Республіка Крим', regionType: 'State', activeAlerts: [{ type: 'AIR', levels: [{ level: 'Red' }] }] },
-        { regionId: '4', regionName: 'Ві\u043dницька область', regionType: 'State', activeAlerts: [{ type: 'AIR', levels: [{ level: 'Yellow' }] }] },
-        { regionId: '1293', regionName: 'м. Харків та Харківська територіальна громада', regionType: 'State', activeAlerts: [{ type: 'AIR', levels: [{ level: 'Red' }] }] },
-        { regionId: '55', regionName: 'Якась територіальна громада', regionType: 'Community', activeAlerts: [{ type: 'ARTILLERY', levels: [{ level: 'Red' }] }] },
+        { regionId: '9999', regionType: 'State', activeAlerts: [{ type: 'AIR', levels: [{ level: 'Red' }] }] },           // Crimea (oblast-wide)
+        { regionId: '4', regionType: 'State', activeAlerts: [{ type: 'AIR', levels: [{ level: 'Yellow' }] }] },           // Vinn\u0079tsia (oblast-wide)
+        { regionId: '1293', regionType: 'State', activeAlerts: [{ type: 'AIR', levels: [{ level: 'Red' }] }] },           // the Kharkiv-city "state" alias still resolves to Kharkiv
+        { regionId: '107', regionType: 'District', activeAlerts: [{ type: 'AIR', levels: [{ level: 'Red' }] }] },         // a raion inside Poltava oblast: a real partial alert, not a whole-oblast one
+        { regionId: '999999', regionType: 'Community', activeAlerts: [{ type: 'ARTILLERY', levels: [{ level: 'Red' }] }] }, // an id with no entry in the hierarchy at all
       ];
       const urls = [];
       const net = w => { w.fetch = async u => { u = String(u); urls.push(u); if (u.includes('/alerts')) return { ok: true, json: async () => feed }; throw new Error('unexpected url ' + u); }; };
-      const a = await boot(withTiles({ type: 'alerts', cfg: { source: 'kudyletyt', pinned: ['vinnytsia', 'kharkiv', 'kyiv-city'] } }), net);
+      const a = await boot(withTiles({ type: 'alerts', cfg: { source: 'kudyletyt', pinned: ['vinnytsia', 'kharkiv', 'poltava', 'kyiv-city'] } }), net);
       try {
         await settle(80);
         assert.ok(urls.some(u => u === 'https://api.kudyletyt.com/alerts'));
         assert.equal(urls.some(u => u.includes('alerts.in.ua')), false, 'no official API call when kudyletyt is the source');
         const t = tile(a, 'alerts');
         assert.match(t.querySelector('.al-pins').textContent, /Vinn\u0079tsia: Preliminary alert/);
-        assert.match(t.querySelector('.al-pins').textContent, /Kharkiv: Alert active/, 'the compound "м. Харків та …" row still matches Kharkiv');
-        assert.match(t.querySelector('.al-pins').textContent, /Kyiv \(city\): No alert/, 'a Community-level row is not attributed to any oblast');
+        assert.match(t.querySelector('.al-pins').textContent, /Kharkiv: Alert active/, 'the Kharkiv-city "state" alias still resolves to Kharkiv Oblast');
+        assert.match(t.querySelector('.al-pins').textContent, /Poltava: Partial alert/, 'a raion-level alert is now real partial status, not invisible');
+        assert.match(t.querySelector('.al-pins').textContent, /Kyiv \(city\): No alert/, 'an id with no entry in the hierarchy is not attributed anywhere');
         assert.match(t.querySelector('.ts').textContent, /kudyletyt\.com/);
       } finally { await a.close(); }
+    });
+
+    test('kudyletyt.com, one oblast pinned: drill into its raions, click one to pin it and see its own status', async () => {
+      const feed = [
+        { regionId: '19', regionType: 'State', activeAlerts: [{ type: 'AIR', levels: [{ level: 'Yellow' }] }] },           // Poltava oblast itself: preliminary
+        { regionId: '107', regionType: 'District', activeAlerts: [{ type: 'AIR', levels: [{ level: 'Red' }] }] },          // Kremenchutskyi raion inside it: full alert
+      ];
+      const net = w => { w.fetch = async u => { u = String(u); if (u.includes('/alerts')) return { ok: true, json: async () => feed }; throw new Error('unexpected url ' + u); }; };
+      const a = await boot(withTiles({ type: 'alerts', cfg: { source: 'kudyletyt', raionMode: true, pinned: ['poltava'] } }), net);
+      try {
+        await settle(80);
+        const t = tile(a, 'alerts');
+        const raions = t.querySelectorAll('svg.al-map .al-r');
+        assert.ok(raions.length > 1, 'raions are drawn once a single oblast is pinned');
+        const kremenchuk = t.querySelector('svg.al-map .al-r[aria-label^="Kremenchutskyi Raion"]');
+        assert.ok(kremenchuk, 'a raion the alert source covers is drawn under its English name');
+        assert.ok(kremenchuk.classList.contains('r'), 'its own status (Red), independent of the oblast-level Yellow');
+        assert.equal(t.querySelectorAll('svg.al-map .al-r.pin').length, 0, 'none pinned yet');
+        const scaleBefore = +t.querySelector('.al-zoom').style.transform.match(/scale\(([\d.]+)\)/)[1];
+        kremenchuk.dispatchEvent(new a.w.Event('click', { bubbles: true }));
+        const t2 = tile(a, 'alerts');
+        assert.ok(t2.querySelector('svg.al-map .al-r[aria-label^="Kremenchutskyi Raion"]').classList.contains('pin'));
+        assert.match(t2.querySelector('.al-pins').textContent, /Kremenchutskyi Raion: Alert active/);
+        const scaleAfter = +t2.querySelector('.al-zoom').style.transform.match(/scale\(([\d.]+)\)/)[1];
+        assert.ok(scaleAfter >= scaleBefore, 'pinning a raion zooms in at least as close as the oblast did');
+        assert.equal(a.saved().ws[3].items.find(i => i.id === 'n0').cfg.pinnedRaions[0], '107');
+      } finally { await a.close(); }
+    });
+
+    test('a × next to a pinned oblast (or raion) unpins it with one click — needed once raions are drawn on top of the oblast on the map', async () => {
+      const feed = [{ regionId: '19', regionType: 'State', activeAlerts: [{ type: 'AIR', levels: [{ level: 'Yellow' }] }] }];
+      const net = w => { w.fetch = async u => (String(u).includes('/alerts') ? { ok: true, json: async () => feed } : Promise.reject(new Error('unexpected url'))); };
+      const a = await boot(withTiles({ type: 'alerts', cfg: { source: 'kudyletyt', raionMode: true, pinned: ['poltava'], pinnedRaions: ['107'] } }), net);
+      try {
+        await settle(80);
+        const t = tile(a, 'alerts');
+        const xs = t.querySelectorAll('.al-pin-row .al-x');
+        assert.equal(xs.length, 2, 'one × for the pinned oblast, one for the pinned raion');
+        xs[1].dispatchEvent(new a.w.Event('click', { bubbles: true }));                 // unpin the raion first
+        let saved = a.saved().ws[3].items.find(i => i.id === 'n0').cfg;
+        assert.deepEqual(saved.pinnedRaions, []); assert.deepEqual(saved.pinned, ['poltava']);
+        tile(a, 'alerts').querySelector('.al-pin-row .al-x').dispatchEvent(new a.w.Event('click', { bubbles: true })); // then the oblast
+        saved = a.saved().ws[3].items.find(i => i.id === 'n0').cfg;
+        assert.deepEqual(saved.pinned, []);
+      } finally { await a.close(); }
+    });
+
+    test('raion status always shows (kudyletyt.com), but raions are only clickable/pinnable once "pick individual raions" is on; never drawn for alerts.in.ua', async () => {
+      const feed = [{ regionId: '107', regionType: 'District', activeAlerts: [{ type: 'AIR', levels: [{ level: 'Red' }] }] }];
+      const kudyNet = w => { w.fetch = async () => ({ ok: true, json: async () => feed }); };
+      const a0 = await boot(withTiles({ type: 'alerts', cfg: { source: 'kudyletyt', pinned: ['poltava'] } }), kudyNet);
+      try {
+        await settle(80);
+        const t0 = tile(a0, 'alerts');
+        const kremenchuk = t0.querySelector('svg.al-map .al-r[aria-label^="Kremenchutskyi Raion"]');
+        assert.ok(kremenchuk, 'raion status is drawn regardless of raionMode');
+        assert.ok(kremenchuk.classList.contains('r'), 'with its own real status');
+        assert.equal(kremenchuk.classList.contains('pick'), false, 'not clickable while the switch is off');
+        kremenchuk.dispatchEvent(new a0.w.Event('click', { bubbles: true }));
+        assert.deepEqual(a0.saved().ws[3].items.find(i => i.id === 'n0').cfg.pinnedRaions, [], 'clicking it does nothing while the switch is off');
+        t0.querySelector('svg.al-map .al-o[aria-label^="Poltava"]').dispatchEvent(new a0.w.Event('click', { bubbles: true }));
+        assert.deepEqual(a0.saved().ws[3].items.find(i => i.id === 'n0').cfg.pinned, [], 'the oblast itself still toggles in one click, same as before raions existed');
+      } finally { await a0.close(); }
+      const a1 = await boot(withTiles({ type: 'alerts', cfg: { source: 'kudyletyt', raionMode: true, pinned: ['poltava', 'lviv'] } }), kudyNet);
+      try {
+        await settle(80);
+        const t = tile(a1, 'alerts');
+        assert.ok(t.querySelector('svg.al-map .al-r[aria-label^="Kremenchutskyi Raion"].pick'), 'now clickable, and still drawn for every pinned oblast');
+        assert.ok(t.querySelector('svg.al-map .al-r[aria-label^="Lvivskyi Raion"]'), 'Lviv raions are drawn too, not just the one oblast');
+      } finally { await a1.close(); }
+      const a2 = await boot(withTiles({ type: 'alerts', cfg: { token: 'tok123', raionMode: true, pinned: ['poltava'] } }), alertsNet('N'.repeat(27)));
+      try { await settle(80); assert.equal(tile(a2, 'alerts').querySelectorAll('svg.al-map .al-r').length, 0, 'official API source: no raion-level data to draw, regardless of raionMode'); } finally { await a2.close(); }
     });
 
     test('Configure: switching the source hides the token field and its help text', async () => {
@@ -1745,6 +1883,41 @@ describe('widgets in the app (jsdom)', () => {
         assert.equal(tokenInput().closest('.fr').hidden, true);
         saveBtn(a).click(); await settle(80);
         assert.equal(a.saved().ws[3].items.find(i => i.id === 'n0').cfg.source, 'kudyletyt');
+      } finally { await a.close(); }
+    });
+
+    test('Configure: "pick individual raions" is off by default, and reveals the raion picker once turned on', async () => {
+      const a = await boot(withTiles({ type: 'alerts', cfg: { source: 'kudyletyt', pinned: ['poltava'] } }), w => { w.fetch = async () => ({ ok: true, json: async () => [] }); });
+      try {
+        await settle(80);
+        menuConfigure(a, 'alerts');
+        const heading = () => [...a.w.document.querySelectorAll('.mbox h3')].find(h => h.textContent === S.al.raions);
+        const modeChk = [...a.w.document.querySelectorAll('.mbox .fr.chk')].find(r => r.textContent.startsWith('Also let me pick individual raions')).querySelector('input');
+        assert.equal(modeChk.checked, false);
+        assert.equal(heading().hidden, true, 'the raion picker stays hidden until the switch is on');
+        modeChk.checked = true; modeChk.dispatchEvent(new a.w.Event('change', { bubbles: true }));
+        assert.equal(heading().hidden, false);
+        saveBtn(a).click(); await settle(80);
+        assert.equal(a.saved().ws[3].items.find(i => i.id === 'n0').cfg.raionMode, true);
+      } finally { await a.close(); }
+    });
+
+    test('Configure: raions can be pinned directly, grouped under the oblast they belong to, not only by clicking the map', async () => {
+      const a = await boot(withTiles({ type: 'alerts', cfg: { source: 'kudyletyt', raionMode: true, pinned: ['poltava'] } }), w => { w.fetch = async () => ({ ok: true, json: async () => [] }); });
+      try {
+        await settle(80);
+        menuConfigure(a, 'alerts');
+        const raion = () => ctl(a, 'Kremenchutskyi Raion');
+        assert.ok(raion(), 'the raion checkbox is listed, grouped under its oblast');
+        assert.equal(raion().checked, false);
+        raion().checked = true; raion().dispatchEvent(new a.w.Event('change', { bubbles: true }));
+        const oblastBox = ctl(a, 'Poltava');
+        oblastBox.checked = false; oblastBox.dispatchEvent(new a.w.Event('change', { bubbles: true }));
+        assert.equal(ctl(a, 'Kremenchutskyi Raion'), null, 'unchecking the oblast hides its raion group');
+        oblastBox.checked = true; oblastBox.dispatchEvent(new a.w.Event('change', { bubbles: true }));
+        assert.equal(ctl(a, 'Kremenchutskyi Raion').checked, true, 're-checking the oblast brings the group back with the choice kept');
+        saveBtn(a).click(); await settle(80);
+        assert.deepEqual(a.saved().ws[3].items.find(i => i.id === 'n0').cfg.pinnedRaions, ['107']);
       } finally { await a.close(); }
     });
   });

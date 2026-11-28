@@ -1209,37 +1209,33 @@ async function fetchAlerts(token) {
   if (typeof raw !== 'string' || raw.length !== W.OBLASTS.length) throw new Error('shape');
   return { ts: Date.now(), raw };
 }
-// kudyletyt.com's own mirror of the official feed: an "active alerts only" list, at raion/hromada granularity in
-// places, with no parent-oblast field. We can only trust the whole-oblast ("State") rows here, matched by their
-// Ukrainian name, so a sub-oblast ("partial") alert is invisible through this source — see docs/WIDGETS.md.
-const UA_OBLAST_NAMES = {
-  crimea: ['Автономна Республіка Крим'], volyn: ['Волинська область'], vinnytsia: ['Ві\u043dницька область'],
-  dnipropetrovsk: ['Дніпропетровська область'], donetsk: ['Донецька область'], zhytomyr: ['Житомирська область'],
-  zakarpattia: ['Закарпатська область'], zaporizhzhia: ['Запорізька область'], 'ivano-frankivsk': ['Івано-Франківська область'],
-  'kyiv-city': ['м. Київ'], 'kyiv-oblast': ['Київська область'], kirovohrad: ['Кіровоградська область'],
-  luhansk: ['Луганська область'], lviv: ['Львівська область'], mykolaiv: ['Миколаївська область'], odesa: ['Одеська область'],
-  poltava: ['Полтавська область'], rivne: ['Рівненська область'], sevastopol: ['м. Севастополь'], sumy: ['Сумська область'],
-  ternopil: ['Тернопільська область'], kharkiv: ['Харківська область', 'м. Харків'], kherson: ['Херсонська область'],
-  khmelnytskyi: ['Хмельницька область'], cherkasy: ['Черкаська область'], chernivtsi: ['Чернівецька область'], chernihiv: ['Чернігівська область'],
-};
-function kudyletytOblastIdx(regionName) {
-  for (const [id, names] of Object.entries(UA_OBLAST_NAMES)) if (names.some(n => regionName.includes(n))) return W.OBLAST_BY_ID[id];
-  return -1;
-}
+// kudyletyt.com's own mirror of the official feed: an "active alerts only" list, at State (oblast), District (raion)
+// or Community (hromada) granularity, with no parent-oblast field of its own — resolved below via the id lookup.
+// Every region id kudyletyt.com's /regions hierarchy lists (oblast, raion and hromada), mapped to the oblast it
+// sits in. Built once from that endpoint's own data (not fetched live: a ~1600-entry lookup baked in here keeps
+// every poll to a single request). A raion/hromada alert is real partial status, not a whole-oblast one — the
+// gap this closes versus matching by name alone (which could only ever see whole-oblast rows).
+const KUDYLETYT_REGION_OBLAST = {'3':'khmelnytskyi', '4':'vinnytsia', '5':'rivne', '8':'volyn', '9':'dnipropetrovsk', '10':'zhytomyr', '11':'zakarpattia', '12':'zaporizhzhia', '13':'ivano-frankivsk', '14':'kyiv-oblast', '15':'kirovohrad', '16':'luhansk', '17':'mykolaiv', '18':'odesa', '19':'poltava', '20':'sumy', '21':'ternopil', '22':'kharkiv', '23':'kherson', '24':'cherkasy', '25':'chernihiv', '26':'chernivtsi', '27':'lviv', '28':'donetsk', '31':'kyiv-city', '32':'vinnytsia', '33':'vinnytsia', '34':'vinnytsia', '35':'vinnytsia', '36':'vinnytsia', '37':'vinnytsia', '38':'volyn', '39':'volyn', '40':'volyn', '41':'volyn', '42':'dnipropetrovsk', '43':'dnipropetrovsk', '44':'dnipropetrovsk', '45':'dnipropetrovsk', '46':'dnipropetrovsk', '47':'dnipropetrovsk', '48':'dnipropetrovsk', '49':'donetsk', '50':'donetsk', '51':'donetsk', '52':'donetsk', '53':'donetsk', '54':'donetsk', '55':'donetsk', '56':'donetsk', '57':'zhytomyr', '58':'zhytomyr', '59':'zhytomyr', '60':'zhytomyr', '61':'zakarpattia', '62':'zakarpattia', '63':'zakarpattia', '64':'zakarpattia', '65':'zakarpattia', '66':'zakarpattia', '67':'ivano-frankivsk', '68':'ivano-frankivsk', '69':'ivano-frankivsk', '70':'ivano-frankivsk', '71':'ivano-frankivsk', '72':'ivano-frankivsk', '73':'kyiv-oblast', '74':'kyiv-oblast', '75':'kyiv-oblast', '76':'kyiv-oblast', '77':'kyiv-oblast', '78':'kyiv-oblast', '79':'kyiv-oblast', '80':'kirovohrad', '81':'kirovohrad', '82':'kirovohrad', '83':'kirovohrad', '84':'luhansk', '85':'luhansk', '86':'luhansk', '87':'luhansk', '88':'lviv', '89':'lviv', '90':'lviv', '91':'lviv', '92':'lviv', '93':'lviv', '94':'lviv', '95':'mykolaiv', '96':'mykolaiv', '97':'mykolaiv', '98':'mykolaiv', '99':'odesa', '100':'odesa', '101':'odesa', '102':'odesa', '103':'odesa', '104':'odesa', '105':'odesa', '106':'poltava', '107':'poltava', '108':'poltava', '109':'poltava', '110':'rivne', '111':'rivne', '112':'rivne', '113':'rivne', '114':'sumy', '115':'sumy', '116':'sumy', '117':'sumy', '118':'sumy', '119':'ternopil', '120':'ternopil', '121':'ternopil', '122':'kharkiv', '123':'kharkiv', '124':'kharkiv', '125':'kharkiv', '126':'kharkiv', '127':'kharkiv', '128':'kharkiv', '129':'kherson', '130':'kherson', '131':'kherson', '132':'kherson', '133':'kherson', '134':'khmelnytskyi', '135':'khmelnytskyi', '136':'khmelnytskyi', '137':'chernivtsi', '138':'chernivtsi', '139':'chernivtsi', '140':'chernihiv', '141':'chernihiv', '142':'chernihiv', '143':'chernihiv', '144':'chernihiv', '145':'zaporizhzhia', '146':'zaporizhzhia', '147':'zaporizhzhia', '148':'zaporizhzhia', '149':'zaporizhzhia', '150':'cherkasy', '151':'cherkasy', '152':'cherkasy', '153':'cherkasy', '154':'vinnytsia', '155':'vinnytsia', '156':'vinnytsia', '157':'vinnytsia', '158':'vinnytsia', '159':'vinnytsia', '160':'vinnytsia', '161':'vinnytsia', '162':'vinnytsia', '163':'vinnytsia', '164':'vinnytsia', '165':'vinnytsia', '166':'vinnytsia', '167':'vinnytsia', '168':'vinnytsia', '169':'vinnytsia', '170':'vinnytsia', '171':'vinnytsia', '172':'vinnytsia', '173':'vinnytsia', '174':'vinnytsia', '175':'vinnytsia', '176':'vinnytsia', '177':'vinnytsia', '178':'vinnytsia', '179':'vinnytsia', '180':'vinnytsia', '181':'vinnytsia', '182':'vinnytsia', '183':'vinnytsia', '184':'vinnytsia', '185':'vinnytsia', '186':'vinnytsia', '187':'vinnytsia', '188':'vinnytsia', '189':'vinnytsia', '190':'vinnytsia', '191':'vinnytsia', '192':'vinnytsia', '193':'vinnytsia', '194':'vinnytsia', '195':'vinnytsia', '196':'vinnytsia', '197':'vinnytsia', '198':'vinnytsia', '199':'vinnytsia', '200':'vinnytsia', '201':'vinnytsia', '202':'vinnytsia', '203':'vinnytsia', '204':'vinnytsia', '205':'vinnytsia', '206':'vinnytsia', '207':'vinnytsia', '208':'vinnytsia', '209':'vinnytsia', '210':'vinnytsia', '211':'vinnytsia', '212':'vinnytsia', '213':'vinnytsia', '214':'vinnytsia', '215':'vinnytsia', '216':'vinnytsia', '217':'volyn', '218':'volyn', '219':'volyn', '220':'volyn', '221':'volyn', '222':'volyn', '223':'volyn', '224':'volyn', '225':'volyn', '226':'volyn', '227':'volyn', '228':'volyn', '229':'volyn', '230':'volyn', '231':'volyn', '232':'volyn', '233':'volyn', '234':'volyn', '235':'volyn', '236':'volyn', '237':'volyn', '238':'volyn', '239':'volyn', '240':'volyn', '241':'volyn', '242':'volyn', '243':'volyn', '244':'volyn', '245':'volyn', '246':'volyn', '247':'volyn', '248':'volyn', '249':'volyn', '250':'volyn', '251':'volyn', '252':'volyn', '253':'volyn', '254':'volyn', '255':'volyn', '256':'volyn', '257':'volyn', '258':'volyn', '259':'volyn', '260':'volyn', '261':'volyn', '262':'volyn', '263':'volyn', '264':'volyn', '265':'volyn', '266':'volyn', '267':'volyn', '268':'volyn', '269':'volyn', '270':'volyn', '271':'dnipropetrovsk', '272':'dnipropetrovsk', '273':'dnipropetrovsk', '274':'dnipropetrovsk', '275':'dnipropetrovsk', '276':'dnipropetrovsk', '277':'dnipropetrovsk', '278':'dnipropetrovsk', '279':'dnipropetrovsk', '280':'dnipropetrovsk', '281':'dnipropetrovsk', '282':'dnipropetrovsk', '283':'dnipropetrovsk', '284':'dnipropetrovsk', '285':'dnipropetrovsk', '286':'dnipropetrovsk', '287':'dnipropetrovsk', '288':'dnipropetrovsk', '289':'dnipropetrovsk', '290':'dnipropetrovsk', '291':'dnipropetrovsk', '292':'dnipropetrovsk', '293':'dnipropetrovsk', '294':'dnipropetrovsk', '295':'dnipropetrovsk', '296':'dnipropetrovsk', '297':'dnipropetrovsk', '298':'dnipropetrovsk', '299':'dnipropetrovsk', '300':'dnipropetrovsk', '301':'dnipropetrovsk', '302':'dnipropetrovsk', '303':'dnipropetrovsk', '304':'dnipropetrovsk', '305':'dnipropetrovsk', '306':'dnipropetrovsk', '307':'dnipropetrovsk', '308':'dnipropetrovsk', '309':'dnipropetrovsk', '310':'dnipropetrovsk', '311':'dnipropetrovsk', '312':'dnipropetrovsk', '313':'dnipropetrovsk', '314':'dnipropetrovsk', '315':'dnipropetrovsk', '316':'dnipropetrovsk', '317':'dnipropetrovsk', '318':'dnipropetrovsk', '319':'dnipropetrovsk', '320':'dnipropetrovsk', '321':'dnipropetrovsk', '322':'dnipropetrovsk', '323':'dnipropetrovsk', '324':'dnipropetrovsk', '325':'dnipropetrovsk', '326':'dnipropetrovsk', '327':'dnipropetrovsk', '328':'dnipropetrovsk', '329':'dnipropetrovsk', '330':'dnipropetrovsk', '331':'dnipropetrovsk', '332':'dnipropetrovsk', '333':'dnipropetrovsk', '334':'dnipropetrovsk', '335':'dnipropetrovsk', '336':'dnipropetrovsk', '337':'dnipropetrovsk', '338':'dnipropetrovsk', '339':'dnipropetrovsk', '340':'dnipropetrovsk', '341':'dnipropetrovsk', '342':'dnipropetrovsk', '343':'dnipropetrovsk', '344':'dnipropetrovsk', '345':'dnipropetrovsk', '346':'dnipropetrovsk', '347':'dnipropetrovsk', '348':'dnipropetrovsk', '349':'dnipropetrovsk', '350':'dnipropetrovsk', '351':'dnipropetrovsk', '352':'dnipropetrovsk', '353':'dnipropetrovsk', '354':'dnipropetrovsk', '355':'dnipropetrovsk', '356':'dnipropetrovsk', '357':'donetsk', '358':'donetsk', '359':'donetsk', '360':'donetsk', '361':'donetsk', '362':'donetsk', '363':'donetsk', '364':'donetsk', '365':'donetsk', '366':'donetsk', '367':'donetsk', '368':'donetsk', '369':'donetsk', '370':'donetsk', '371':'donetsk', '372':'donetsk', '373':'donetsk', '374':'donetsk', '375':'donetsk', '376':'donetsk', '377':'donetsk', '378':'donetsk', '379':'donetsk', '380':'donetsk', '381':'donetsk', '382':'donetsk', '383':'donetsk', '384':'donetsk', '385':'donetsk', '386':'donetsk', '387':'donetsk', '388':'donetsk', '389':'donetsk', '390':'donetsk', '391':'donetsk', '392':'donetsk', '393':'donetsk', '394':'donetsk', '395':'donetsk', '396':'donetsk', '397':'donetsk', '398':'donetsk', '399':'donetsk', '400':'donetsk', '401':'donetsk', '402':'donetsk', '403':'donetsk', '404':'donetsk', '405':'donetsk', '406':'donetsk', '407':'donetsk', '408':'donetsk', '409':'donetsk', '410':'donetsk', '411':'donetsk', '412':'donetsk', '413':'donetsk', '414':'donetsk', '415':'donetsk', '416':'donetsk', '417':'donetsk', '418':'donetsk', '419':'donetsk', '420':'donetsk', '421':'donetsk', '422':'donetsk', '423':'zhytomyr', '424':'zhytomyr', '425':'zhytomyr', '426':'zhytomyr', '427':'zhytomyr', '428':'zhytomyr', '429':'zhytomyr', '430':'zhytomyr', '431':'zhytomyr', '432':'zhytomyr', '433':'zhytomyr', '434':'zhytomyr', '435':'zhytomyr', '436':'zhytomyr', '437':'zhytomyr', '438':'zhytomyr', '439':'zhytomyr', '440':'zhytomyr', '441':'zhytomyr', '442':'zhytomyr', '443':'zhytomyr', '444':'zhytomyr', '445':'zhytomyr', '446':'zhytomyr', '447':'zhytomyr', '448':'zhytomyr', '449':'zhytomyr', '450':'zhytomyr', '451':'zhytomyr', '452':'zhytomyr', '453':'zhytomyr', '454':'zhytomyr', '455':'zhytomyr', '456':'zhytomyr', '457':'zhytomyr', '458':'zhytomyr', '459':'zhytomyr', '460':'zhytomyr', '461':'zhytomyr', '462':'zhytomyr', '463':'zhytomyr', '464':'zhytomyr', '465':'zhytomyr', '466':'zhytomyr', '467':'zhytomyr', '468':'zhytomyr', '469':'zhytomyr', '470':'zhytomyr', '471':'zhytomyr', '472':'zhytomyr', '473':'zhytomyr', '474':'zhytomyr', '475':'zhytomyr', '476':'zhytomyr', '477':'zhytomyr', '478':'zhytomyr', '479':'zhytomyr', '480':'zhytomyr', '481':'zhytomyr', '482':'zhytomyr', '483':'zhytomyr', '484':'zhytomyr', '485':'zhytomyr', '486':'zhytomyr', '487':'zhytomyr', '488':'zhytomyr', '489':'zakarpattia', '490':'zakarpattia', '491':'zakarpattia', '492':'zakarpattia', '493':'zakarpattia', '494':'zakarpattia', '495':'zakarpattia', '496':'zakarpattia', '497':'zakarpattia', '498':'zakarpattia', '499':'zakarpattia', '500':'zakarpattia', '501':'zakarpattia', '502':'zakarpattia', '503':'zakarpattia', '504':'zakarpattia', '505':'zakarpattia', '506':'zakarpattia', '507':'zakarpattia', '508':'zakarpattia', '509':'zakarpattia', '510':'zakarpattia', '511':'zakarpattia', '512':'zakarpattia', '513':'zakarpattia', '514':'zakarpattia', '515':'zakarpattia', '516':'zakarpattia', '517':'zakarpattia', '518':'zakarpattia', '519':'zakarpattia', '520':'zakarpattia', '521':'zakarpattia', '522':'zakarpattia', '523':'zakarpattia', '524':'zakarpattia', '525':'zakarpattia', '526':'zakarpattia', '527':'zakarpattia', '528':'zakarpattia', '529':'zakarpattia', '530':'zakarpattia', '531':'zakarpattia', '532':'zakarpattia', '533':'zakarpattia', '534':'zakarpattia', '535':'zakarpattia', '536':'zakarpattia', '537':'zakarpattia', '538':'zakarpattia', '539':'zakarpattia', '540':'zakarpattia', '541':'zakarpattia', '542':'zakarpattia', '543':'zakarpattia', '544':'zakarpattia', '545':'zakarpattia', '546':'zakarpattia', '547':'zakarpattia', '548':'zakarpattia', '549':'zakarpattia', '550':'zakarpattia', '551':'zakarpattia', '552':'zakarpattia', '553':'zaporizhzhia', '554':'zaporizhzhia', '555':'zaporizhzhia', '556':'zaporizhzhia', '557':'zaporizhzhia', '558':'zaporizhzhia', '559':'zaporizhzhia', '560':'zaporizhzhia', '561':'zaporizhzhia', '562':'zaporizhzhia', '563':'zaporizhzhia', '564':'zaporizhzhia', '565':'zaporizhzhia', '566':'zaporizhzhia', '567':'zaporizhzhia', '568':'zaporizhzhia', '569':'zaporizhzhia', '570':'zaporizhzhia', '571':'zaporizhzhia', '572':'zaporizhzhia', '573':'zaporizhzhia', '574':'zaporizhzhia', '575':'zaporizhzhia', '576':'zaporizhzhia', '577':'zaporizhzhia', '578':'zaporizhzhia', '579':'zaporizhzhia', '580':'zaporizhzhia', '581':'zaporizhzhia', '582':'zaporizhzhia', '583':'zaporizhzhia', '584':'zaporizhzhia', '585':'zaporizhzhia', '586':'zaporizhzhia', '587':'zaporizhzhia', '588':'zaporizhzhia', '589':'zaporizhzhia', '590':'zaporizhzhia', '591':'zaporizhzhia', '592':'zaporizhzhia', '593':'zaporizhzhia', '594':'zaporizhzhia', '595':'zaporizhzhia', '596':'zaporizhzhia', '597':'zaporizhzhia', '598':'zaporizhzhia', '599':'zaporizhzhia', '600':'zaporizhzhia', '601':'zaporizhzhia', '602':'zaporizhzhia', '603':'zaporizhzhia', '604':'zaporizhzhia', '605':'zaporizhzhia', '606':'zaporizhzhia', '607':'zaporizhzhia', '608':'zaporizhzhia', '609':'zaporizhzhia', '610':'zaporizhzhia', '611':'zaporizhzhia', '612':'zaporizhzhia', '613':'zaporizhzhia', '614':'zaporizhzhia', '615':'zaporizhzhia', '616':'zaporizhzhia', '617':'zaporizhzhia', '618':'zaporizhzhia', '619':'zaporizhzhia', '620':'ivano-frankivsk', '621':'ivano-frankivsk', '622':'ivano-frankivsk', '623':'ivano-frankivsk', '624':'ivano-frankivsk', '625':'ivano-frankivsk', '626':'ivano-frankivsk', '627':'ivano-frankivsk', '628':'ivano-frankivsk', '629':'ivano-frankivsk', '630':'ivano-frankivsk', '631':'ivano-frankivsk', '632':'ivano-frankivsk', '633':'ivano-frankivsk', '634':'ivano-frankivsk', '635':'ivano-frankivsk', '636':'ivano-frankivsk', '637':'ivano-frankivsk', '638':'ivano-frankivsk', '639':'ivano-frankivsk', '640':'ivano-frankivsk', '641':'ivano-frankivsk', '642':'ivano-frankivsk', '643':'ivano-frankivsk', '644':'ivano-frankivsk', '645':'ivano-frankivsk', '646':'ivano-frankivsk', '647':'ivano-frankivsk', '648':'ivano-frankivsk', '649':'ivano-frankivsk', '650':'ivano-frankivsk', '651':'ivano-frankivsk', '652':'ivano-frankivsk', '653':'ivano-frankivsk', '654':'ivano-frankivsk', '655':'ivano-frankivsk', '656':'ivano-frankivsk', '657':'ivano-frankivsk', '658':'ivano-frankivsk', '659':'ivano-frankivsk', '660':'ivano-frankivsk', '661':'ivano-frankivsk', '662':'ivano-frankivsk', '663':'ivano-frankivsk', '664':'ivano-frankivsk', '665':'ivano-frankivsk', '666':'ivano-frankivsk', '667':'ivano-frankivsk', '668':'ivano-frankivsk', '669':'ivano-frankivsk', '670':'ivano-frankivsk', '671':'ivano-frankivsk', '672':'ivano-frankivsk', '673':'ivano-frankivsk', '674':'ivano-frankivsk', '675':'ivano-frankivsk', '676':'ivano-frankivsk', '677':'ivano-frankivsk', '678':'ivano-frankivsk', '679':'ivano-frankivsk', '680':'ivano-frankivsk', '681':'ivano-frankivsk', '682':'kyiv-oblast', '683':'kyiv-oblast', '684':'kyiv-oblast', '685':'kyiv-oblast', '686':'kyiv-oblast', '687':'kyiv-oblast', '688':'kyiv-oblast', '689':'kyiv-oblast', '690':'kyiv-oblast', '691':'kyiv-oblast', '692':'kyiv-oblast', '693':'kyiv-oblast', '694':'kyiv-oblast', '695':'kyiv-oblast', '696':'kyiv-oblast', '697':'kyiv-oblast', '698':'kyiv-oblast', '699':'kyiv-oblast', '700':'kyiv-oblast', '701':'kyiv-oblast', '702':'kyiv-oblast', '703':'kyiv-oblast', '704':'kyiv-oblast', '705':'kyiv-oblast', '706':'kyiv-oblast', '707':'kyiv-oblast', '708':'kyiv-oblast', '709':'kyiv-oblast', '710':'kyiv-oblast', '711':'kyiv-oblast', '712':'kyiv-oblast', '713':'kyiv-oblast', '714':'kyiv-oblast', '715':'kyiv-oblast', '716':'kyiv-oblast', '717':'kyiv-oblast', '718':'kyiv-oblast', '719':'kyiv-oblast', '720':'kyiv-oblast', '721':'kyiv-oblast', '722':'kyiv-oblast', '723':'kyiv-oblast', '724':'kyiv-oblast', '725':'kyiv-oblast', '726':'kyiv-oblast', '727':'kyiv-oblast', '728':'kyiv-oblast', '729':'kyiv-oblast', '730':'kyiv-oblast', '731':'kyiv-oblast', '732':'kyiv-oblast', '733':'kyiv-oblast', '734':'kyiv-oblast', '735':'kyiv-oblast', '736':'kyiv-oblast', '737':'kyiv-oblast', '738':'kyiv-oblast', '739':'kyiv-oblast', '740':'kyiv-oblast', '741':'kyiv-oblast', '742':'kyiv-oblast', '743':'kyiv-oblast', '744':'kyiv-oblast', '745':'kyiv-oblast', '746':'kyiv-oblast', '747':'kyiv-oblast', '748':'kyiv-oblast', '749':'kyiv-oblast', '750':'kyiv-oblast', '751':'kirovohrad', '752':'kirovohrad', '753':'kirovohrad', '754':'kirovohrad', '755':'kirovohrad', '756':'kirovohrad', '757':'kirovohrad', '758':'kirovohrad', '759':'kirovohrad', '760':'kirovohrad', '761':'kirovohrad', '762':'kirovohrad', '763':'kirovohrad', '764':'kirovohrad', '765':'kirovohrad', '766':'kirovohrad', '767':'kirovohrad', '768':'kirovohrad', '769':'kirovohrad', '770':'kirovohrad', '771':'kirovohrad', '772':'kirovohrad', '773':'kirovohrad', '774':'kirovohrad', '775':'kirovohrad', '776':'kirovohrad', '777':'kirovohrad', '778':'kirovohrad', '779':'kirovohrad', '780':'kirovohrad', '781':'kirovohrad', '782':'kirovohrad', '783':'kirovohrad', '784':'kirovohrad', '785':'kirovohrad', '786':'kirovohrad', '787':'kirovohrad', '788':'kirovohrad', '789':'kirovohrad', '790':'kirovohrad', '791':'kirovohrad', '792':'kirovohrad', '793':'kirovohrad', '794':'kirovohrad', '795':'kirovohrad', '796':'kirovohrad', '797':'kirovohrad', '798':'kirovohrad', '799':'kirovohrad', '800':'luhansk', '801':'luhansk', '802':'luhansk', '803':'luhansk', '804':'luhansk', '805':'luhansk', '806':'luhansk', '807':'luhansk', '808':'luhansk', '809':'luhansk', '810':'luhansk', '811':'luhansk', '812':'luhansk', '813':'luhansk', '814':'luhansk', '815':'luhansk', '816':'luhansk', '817':'luhansk', '818':'luhansk', '819':'luhansk', '820':'luhansk', '821':'luhansk', '822':'luhansk', '823':'luhansk', '824':'luhansk', '825':'luhansk', '826':'lviv', '827':'lviv', '828':'lviv', '829':'lviv', '830':'lviv', '831':'lviv', '832':'lviv', '833':'lviv', '834':'lviv', '835':'lviv', '836':'lviv', '837':'lviv', '838':'lviv', '839':'lviv', '840':'lviv', '841':'lviv', '842':'lviv', '843':'lviv', '844':'lviv', '845':'lviv', '846':'lviv', '847':'lviv', '848':'lviv', '849':'lviv', '850':'lviv', '851':'lviv', '852':'lviv', '853':'lviv', '854':'lviv', '855':'lviv', '856':'lviv', '857':'lviv', '858':'lviv', '859':'lviv', '860':'lviv', '861':'lviv', '862':'lviv', '863':'lviv', '864':'lviv', '865':'lviv', '866':'lviv', '867':'lviv', '868':'lviv', '869':'lviv', '870':'lviv', '871':'lviv', '872':'lviv', '873':'lviv', '874':'lviv', '875':'lviv', '876':'lviv', '877':'lviv', '878':'lviv', '879':'lviv', '880':'lviv', '881':'lviv', '882':'lviv', '883':'lviv', '884':'lviv', '885':'lviv', '886':'lviv', '887':'lviv', '888':'lviv', '889':'lviv', '890':'lviv', '891':'lviv', '892':'lviv', '893':'lviv', '894':'lviv', '895':'lviv', '896':'lviv', '897':'lviv', '898':'lviv', '899':'mykolaiv', '900':'mykolaiv', '901':'mykolaiv', '902':'mykolaiv', '903':'mykolaiv', '904':'mykolaiv', '905':'mykolaiv', '906':'mykolaiv', '907':'mykolaiv', '908':'mykolaiv', '909':'mykolaiv', '910':'mykolaiv', '911':'mykolaiv', '912':'mykolaiv', '913':'mykolaiv', '914':'mykolaiv', '915':'mykolaiv', '916':'mykolaiv', '917':'mykolaiv', '918':'mykolaiv', '919':'mykolaiv', '920':'mykolaiv', '921':'mykolaiv', '922':'mykolaiv', '923':'mykolaiv', '924':'mykolaiv', '925':'mykolaiv', '926':'mykolaiv', '927':'mykolaiv', '928':'mykolaiv', '929':'mykolaiv', '930':'mykolaiv', '931':'mykolaiv', '932':'mykolaiv', '933':'mykolaiv', '934':'mykolaiv', '935':'mykolaiv', '936':'mykolaiv', '937':'mykolaiv', '938':'mykolaiv', '939':'mykolaiv', '940':'mykolaiv', '941':'mykolaiv', '942':'mykolaiv', '943':'mykolaiv', '944':'mykolaiv', '945':'mykolaiv', '946':'mykolaiv', '947':'mykolaiv', '948':'mykolaiv', '949':'mykolaiv', '950':'mykolaiv', '951':'odesa', '952':'odesa', '953':'odesa', '954':'odesa', '955':'odesa', '956':'odesa', '957':'odesa', '958':'odesa', '959':'odesa', '960':'odesa', '961':'odesa', '962':'odesa', '963':'odesa', '964':'odesa', '965':'odesa', '966':'odesa', '967':'odesa', '968':'odesa', '969':'odesa', '970':'odesa', '971':'odesa', '972':'odesa', '973':'odesa', '974':'odesa', '975':'odesa', '976':'odesa', '977':'odesa', '978':'odesa', '979':'odesa', '980':'odesa', '981':'odesa', '982':'odesa', '983':'odesa', '984':'odesa', '985':'odesa', '986':'odesa', '987':'odesa', '988':'odesa', '989':'odesa', '990':'odesa', '991':'odesa', '992':'odesa', '993':'odesa', '994':'odesa', '995':'odesa', '996':'odesa', '997':'odesa', '998':'odesa', '999':'odesa', '1000':'odesa', '1001':'odesa', '1002':'odesa', '1003':'odesa', '1004':'odesa', '1005':'odesa', '1006':'odesa', '1007':'odesa', '1008':'odesa', '1009':'odesa', '1010':'odesa', '1011':'odesa', '1012':'odesa', '1013':'odesa', '1014':'odesa', '1015':'odesa', '1016':'odesa', '1017':'odesa', '1018':'odesa', '1019':'odesa', '1020':'odesa', '1021':'odesa', '1022':'odesa', '1023':'odesa', '1024':'odesa', '1025':'odesa', '1026':'odesa', '1027':'odesa', '1028':'odesa', '1029':'odesa', '1030':'odesa', '1031':'odesa', '1032':'odesa', '1033':'odesa', '1034':'odesa', '1035':'odesa', '1036':'odesa', '1037':'odesa', '1038':'odesa', '1039':'odesa', '1040':'odesa', '1041':'odesa', '1042':'poltava', '1043':'poltava', '1044':'poltava', '1045':'poltava', '1046':'poltava', '1047':'poltava', '1048':'poltava', '1049':'poltava', '1050':'poltava', '1051':'poltava', '1052':'poltava', '1053':'poltava', '1054':'poltava', '1055':'poltava', '1056':'poltava', '1057':'poltava', '1058':'poltava', '1059':'poltava', '1060':'poltava', '1061':'poltava', '1062':'poltava', '1063':'poltava', '1064':'poltava', '1065':'poltava', '1066':'poltava', '1067':'poltava', '1068':'poltava', '1069':'poltava', '1070':'poltava', '1071':'poltava', '1072':'poltava', '1073':'poltava', '1074':'poltava', '1075':'poltava', '1076':'poltava', '1077':'poltava', '1078':'poltava', '1079':'poltava', '1080':'poltava', '1081':'poltava', '1082':'poltava', '1083':'poltava', '1084':'poltava', '1085':'poltava', '1086':'poltava', '1087':'poltava', '1088':'poltava', '1089':'poltava', '1090':'poltava', '1091':'poltava', '1092':'poltava', '1093':'poltava', '1094':'poltava', '1095':'poltava', '1096':'poltava', '1097':'poltava', '1098':'poltava', '1099':'poltava', '1100':'poltava', '1101':'poltava', '1102':'rivne', '1103':'rivne', '1104':'rivne', '1105':'rivne', '1106':'rivne', '1107':'rivne', '1108':'rivne', '1109':'rivne', '1110':'rivne', '1111':'rivne', '1112':'rivne', '1113':'rivne', '1114':'rivne', '1115':'rivne', '1116':'rivne', '1117':'rivne', '1118':'rivne', '1119':'rivne', '1120':'rivne', '1121':'rivne', '1122':'rivne', '1123':'rivne', '1124':'rivne', '1125':'rivne', '1126':'rivne', '1127':'rivne', '1128':'rivne', '1129':'rivne', '1130':'rivne', '1131':'rivne', '1132':'rivne', '1133':'rivne', '1134':'rivne', '1135':'rivne', '1136':'rivne', '1137':'rivne', '1138':'rivne', '1139':'rivne', '1140':'rivne', '1141':'rivne', '1142':'rivne', '1143':'rivne', '1144':'rivne', '1145':'rivne', '1146':'rivne', '1147':'rivne', '1148':'rivne', '1149':'rivne', '1150':'rivne', '1151':'rivne', '1152':'rivne', '1153':'rivne', '1154':'rivne', '1155':'rivne', '1156':'rivne', '1157':'rivne', '1158':'rivne', '1159':'rivne', '1160':'rivne', '1161':'rivne', '1162':'rivne', '1163':'rivne', '1164':'rivne', '1165':'rivne', '1166':'sumy', '1167':'sumy', '1168':'sumy', '1169':'sumy', '1170':'sumy', '1171':'sumy', '1172':'sumy', '1173':'sumy', '1174':'sumy', '1175':'sumy', '1176':'sumy', '1177':'sumy', '1178':'sumy', '1179':'sumy', '1180':'sumy', '1182':'sumy', '1183':'sumy', '1184':'sumy', '1185':'sumy', '1186':'sumy', '1187':'sumy', '1188':'sumy', '1189':'sumy', '1190':'sumy', '1191':'sumy', '1192':'sumy', '1193':'sumy', '1194':'sumy', '1195':'sumy', '1196':'sumy', '1197':'sumy', '1198':'sumy', '1199':'sumy', '1200':'sumy', '1201':'sumy', '1202':'sumy', '1203':'sumy', '1204':'sumy', '1205':'sumy', '1206':'sumy', '1207':'sumy', '1208':'sumy', '1209':'sumy', '1210':'sumy', '1211':'sumy', '1212':'sumy', '1213':'sumy', '1214':'sumy', '1215':'sumy', '1216':'sumy', '1217':'ternopil', '1218':'ternopil', '1219':'ternopil', '1220':'ternopil', '1221':'ternopil', '1222':'ternopil', '1223':'ternopil', '1224':'ternopil', '1225':'ternopil', '1226':'ternopil', '1227':'ternopil', '1228':'ternopil', '1229':'ternopil', '1230':'ternopil', '1231':'ternopil', '1232':'ternopil', '1233':'ternopil', '1234':'ternopil', '1235':'ternopil', '1236':'ternopil', '1237':'ternopil', '1238':'ternopil', '1239':'ternopil', '1240':'ternopil', '1241':'ternopil', '1242':'ternopil', '1243':'ternopil', '1244':'ternopil', '1245':'ternopil', '1246':'ternopil', '1247':'ternopil', '1248':'ternopil', '1249':'ternopil', '1250':'ternopil', '1251':'ternopil', '1252':'ternopil', '1253':'ternopil', '1254':'ternopil', '1255':'ternopil', '1256':'ternopil', '1257':'ternopil', '1258':'ternopil', '1259':'ternopil', '1260':'ternopil', '1261':'ternopil', '1262':'ternopil', '1263':'ternopil', '1264':'ternopil', '1265':'ternopil', '1266':'ternopil', '1267':'ternopil', '1268':'ternopil', '1269':'ternopil', '1270':'ternopil', '1271':'ternopil', '1272':'kharkiv', '1273':'kharkiv', '1274':'kharkiv', '1275':'kharkiv', '1276':'kharkiv', '1277':'kharkiv', '1278':'kharkiv', '1279':'kharkiv', '1280':'kharkiv', '1281':'kharkiv', '1282':'kharkiv', '1283':'kharkiv', '1284':'kharkiv', '1285':'kharkiv', '1286':'kharkiv', '1287':'kharkiv', '1288':'kharkiv', '1289':'kharkiv', '1290':'kharkiv', '1291':'kharkiv', '1292':'kharkiv', '1293':'kharkiv', '1294':'kharkiv', '1295':'kharkiv', '1296':'kharkiv', '1297':'kharkiv', '1298':'kharkiv', '1299':'kharkiv', '1300':'kharkiv', '1301':'kharkiv', '1302':'kharkiv', '1303':'kharkiv', '1304':'kharkiv', '1305':'kharkiv', '1306':'kharkiv', '1307':'kharkiv', '1308':'kharkiv', '1309':'kharkiv', '1310':'kharkiv', '1311':'kharkiv', '1312':'kharkiv', '1313':'kharkiv', '1314':'kharkiv', '1315':'kharkiv', '1316':'kharkiv', '1317':'kharkiv', '1318':'kharkiv', '1319':'kharkiv', '1320':'kharkiv', '1321':'kharkiv', '1322':'kharkiv', '1323':'kharkiv', '1324':'kharkiv', '1325':'kharkiv', '1326':'kharkiv', '1327':'kharkiv', '1328':'kherson', '1329':'kherson', '1330':'kherson', '1331':'kherson', '1332':'kherson', '1333':'kherson', '1334':'kherson', '1335':'kherson', '1336':'kherson', '1337':'kherson', '1338':'kherson', '1339':'kherson', '1340':'kherson', '1341':'kherson', '1342':'kherson', '1343':'kherson', '1344':'kherson', '1345':'kherson', '1346':'kherson', '1347':'kherson', '1348':'kherson', '1349':'kherson', '1350':'kherson', '1351':'kherson', '1352':'kherson', '1353':'kherson', '1354':'kherson', '1355':'kherson', '1356':'kherson', '1357':'kherson', '1358':'kherson', '1359':'kherson', '1360':'kherson', '1361':'kherson', '1362':'kherson', '1363':'kherson', '1364':'kherson', '1365':'kherson', '1366':'kherson', '1367':'kherson', '1368':'kherson', '1369':'kherson', '1370':'kherson', '1371':'kherson', '1372':'kherson', '1373':'kherson', '1374':'kherson', '1375':'kherson', '1376':'kherson', '1377':'khmelnytskyi', '1378':'khmelnytskyi', '1379':'khmelnytskyi', '1380':'khmelnytskyi', '1381':'khmelnytskyi', '1382':'khmelnytskyi', '1383':'khmelnytskyi', '1384':'khmelnytskyi', '1385':'khmelnytskyi', '1386':'khmelnytskyi', '1387':'khmelnytskyi', '1388':'khmelnytskyi', '1389':'khmelnytskyi', '1390':'khmelnytskyi', '1391':'khmelnytskyi', '1392':'khmelnytskyi', '1393':'khmelnytskyi', '1394':'khmelnytskyi', '1395':'khmelnytskyi', '1396':'khmelnytskyi', '1397':'khmelnytskyi', '1398':'khmelnytskyi', '1399':'khmelnytskyi', '1400':'khmelnytskyi', '1401':'khmelnytskyi', '1402':'khmelnytskyi', '1403':'khmelnytskyi', '1404':'khmelnytskyi', '1405':'khmelnytskyi', '1406':'khmelnytskyi', '1407':'khmelnytskyi', '1408':'khmelnytskyi', '1409':'khmelnytskyi', '1410':'khmelnytskyi', '1411':'khmelnytskyi', '1412':'khmelnytskyi', '1413':'khmelnytskyi', '1414':'khmelnytskyi', '1415':'khmelnytskyi', '1416':'khmelnytskyi', '1417':'khmelnytskyi', '1418':'khmelnytskyi', '1419':'khmelnytskyi', '1420':'khmelnytskyi', '1421':'khmelnytskyi', '1422':'khmelnytskyi', '1423':'khmelnytskyi', '1424':'khmelnytskyi', '1425':'khmelnytskyi', '1426':'khmelnytskyi', '1427':'khmelnytskyi', '1428':'khmelnytskyi', '1429':'khmelnytskyi', '1430':'khmelnytskyi', '1431':'khmelnytskyi', '1432':'khmelnytskyi', '1433':'khmelnytskyi', '1434':'khmelnytskyi', '1435':'khmelnytskyi', '1436':'khmelnytskyi', '1437':'cherkasy', '1438':'cherkasy', '1439':'cherkasy', '1440':'cherkasy', '1441':'cherkasy', '1442':'cherkasy', '1443':'cherkasy', '1444':'cherkasy', '1445':'cherkasy', '1446':'cherkasy', '1447':'cherkasy', '1448':'cherkasy', '1449':'cherkasy', '1450':'cherkasy', '1451':'cherkasy', '1452':'cherkasy', '1453':'cherkasy', '1454':'cherkasy', '1455':'cherkasy', '1456':'cherkasy', '1457':'cherkasy', '1458':'cherkasy', '1459':'cherkasy', '1460':'cherkasy', '1461':'cherkasy', '1462':'cherkasy', '1463':'cherkasy', '1464':'cherkasy', '1465':'cherkasy', '1466':'cherkasy', '1467':'cherkasy', '1468':'cherkasy', '1469':'cherkasy', '1470':'cherkasy', '1471':'cherkasy', '1472':'cherkasy', '1473':'cherkasy', '1474':'cherkasy', '1475':'cherkasy', '1476':'cherkasy', '1477':'cherkasy', '1478':'cherkasy', '1479':'cherkasy', '1480':'cherkasy', '1481':'cherkasy', '1482':'cherkasy', '1483':'cherkasy', '1484':'cherkasy', '1485':'cherkasy', '1486':'cherkasy', '1487':'cherkasy', '1488':'cherkasy', '1489':'cherkasy', '1490':'cherkasy', '1491':'cherkasy', '1492':'cherkasy', '1493':'cherkasy', '1494':'cherkasy', '1495':'cherkasy', '1496':'cherkasy', '1497':'cherkasy', '1498':'cherkasy', '1499':'cherkasy', '1500':'cherkasy', '1501':'cherkasy', '1502':'cherkasy', '1503':'chernivtsi', '1504':'chernivtsi', '1505':'chernivtsi', '1506':'chernivtsi', '1507':'chernivtsi', '1508':'chernivtsi', '1509':'chernivtsi', '1510':'chernivtsi', '1511':'chernivtsi', '1512':'chernivtsi', '1513':'chernivtsi', '1514':'chernivtsi', '1515':'chernivtsi', '1516':'chernivtsi', '1517':'chernivtsi', '1518':'chernivtsi', '1519':'chernivtsi', '1520':'chernivtsi', '1521':'chernivtsi', '1522':'chernivtsi', '1523':'chernivtsi', '1524':'chernivtsi', '1525':'chernivtsi', '1526':'chernivtsi', '1527':'chernivtsi', '1528':'chernivtsi', '1529':'chernivtsi', '1530':'chernivtsi', '1531':'chernivtsi', '1532':'chernivtsi', '1533':'chernivtsi', '1534':'chernivtsi', '1535':'chernivtsi', '1536':'chernivtsi', '1537':'chernivtsi', '1538':'chernivtsi', '1539':'chernivtsi', '1540':'chernivtsi', '1541':'chernivtsi', '1542':'chernivtsi', '1543':'chernivtsi', '1544':'chernivtsi', '1545':'chernivtsi', '1546':'chernivtsi', '1547':'chernivtsi', '1548':'chernivtsi', '1549':'chernivtsi', '1550':'chernivtsi', '1551':'chernivtsi', '1552':'chernivtsi', '1553':'chernivtsi', '1554':'chernivtsi', '1555':'chernihiv', '1556':'chernihiv', '1557':'chernihiv', '1558':'chernihiv', '1559':'chernihiv', '1560':'chernihiv', '1561':'chernihiv', '1562':'chernihiv', '1563':'chernihiv', '1564':'chernihiv', '1565':'chernihiv', '1566':'chernihiv', '1567':'chernihiv', '1568':'chernihiv', '1569':'chernihiv', '1570':'chernihiv', '1571':'chernihiv', '1572':'chernihiv', '1573':'chernihiv', '1574':'chernihiv', '1575':'chernihiv', '1576':'chernihiv', '1577':'chernihiv', '1578':'chernihiv', '1579':'chernihiv', '1580':'chernihiv', '1581':'chernihiv', '1582':'chernihiv', '1583':'chernihiv', '1584':'chernihiv', '1585':'chernihiv', '1586':'chernihiv', '1587':'chernihiv', '1588':'chernihiv', '1589':'chernihiv', '1590':'chernihiv', '1591':'chernihiv', '1592':'chernihiv', '1593':'chernihiv', '1594':'chernihiv', '1595':'chernihiv', '1596':'chernihiv', '1597':'chernihiv', '1598':'chernihiv', '1599':'chernihiv', '1600':'chernihiv', '1601':'chernihiv', '1602':'chernihiv', '1603':'chernihiv', '1604':'chernihiv', '1605':'chernihiv', '1606':'chernihiv', '1607':'chernihiv', '1608':'chernihiv', '1609':'chernihiv', '1610':'chernihiv', '1611':'chernihiv', '9999':'crimea'};
 async function fetchKudyletytAlerts() {
   const r = await fetch(W.KUDYLETYT_ALERTS_ENDPOINT, { headers: { Accept: 'application/json' } });
   if (!r.ok) throw new Error(r.status);
   const list = await r.json();
   if (!Array.isArray(list)) throw new Error('shape');
   const codes = Array(W.OBLASTS.length).fill('N');
-  for (const entry of list) {
-    if (!isObjGuard(entry) || entry.regionType !== 'State' || !Array.isArray(entry.activeAlerts)) continue;
-    const idx = kudyletytOblastIdx(String(entry.regionName || ''));
-    if (idx < 0) continue;
-    const levels = entry.activeAlerts.flatMap(a => (a && Array.isArray(a.levels) ? a.levels : []).map(l => l && l.level));
-    codes[idx] = levels.includes('Red') ? 'R' : levels.includes('Yellow') ? 'Y' : 'R';
+  const raions = {};                                                   // regionId -> 'R'/'Y', raions we have geometry for only
+  const levelOf = e => {
+    const levels = e.activeAlerts.flatMap(a => (a && Array.isArray(a.levels) ? a.levels : []).map(l => l && l.level));
+    return levels.includes('Red') ? 'R' : 'Y';
+  };
+  const rows = list.filter(e => isObjGuard(e) && Array.isArray(e.activeAlerts) && e.activeAlerts.length && KUDYLETYT_REGION_OBLAST[String(e.regionId)]);
+  for (const e of rows) if (e.regionType === 'State') codes[W.OBLAST_BY_ID[KUDYLETYT_REGION_OBLAST[String(e.regionId)]]] = levelOf(e);
+  for (const e of rows) if (e.regionType !== 'State') {                 // a raion/hromada alert: partial, unless that oblast already has a whole-oblast one
+    const idx = W.OBLAST_BY_ID[KUDYLETYT_REGION_OBLAST[String(e.regionId)]];
+    if (codes[idx] === 'N') codes[idx] = 'P';
+    const rid = String(e.regionId);
+    if (e.regionType === 'District' && W.GEO_RAION_PATHS[rid]) raions[rid] = levelOf(e);
   }
-  return { ts: Date.now(), raw: codes.join('') };
+  return { ts: Date.now(), raw: codes.join(''), raions };
 }
 async function fetchTracks() {
   const r = await fetch(W.TRACKS_ENDPOINT, { headers: { Accept: 'application/json' } });
@@ -1273,20 +1269,39 @@ MODULES.alerts.render = (body, ctx) => {
   let oblastCache = saved.oblast || null, tracksCache = saved.tracks || null;
   let dead = false, failed = false, tracksFailed = false, needAccess = false, loading = false, loadingTracks = false;
   let events = [], prevActive = null;                            // events: {idx, at} — in-memory, reset on reload
-  let etaEl = null, placeEls = [], noteEl = null;
+  let pinEls = [], placeEls = [], noteEl = null;
+  let mapSvg = null, zoomG = null;              // persist across redraws so the zoom-to-selection transform can animate
   const PROJ = W.projectOblasts();
   const c = () => W.alertsCfg(it.cfg);
   const writeCache = () => alertsCache.write({ oblast: oblastCache, tracks: tracksCache });
   const oblastOrigin = x => x.source === 'kudyletyt' ? KUDYLETYT_ORIGIN : ALERTS_ORIGIN;
+  // Pin/unpin an oblast (clicking it on the map, or the × next to its name below the map — the map click targets a
+  // raion once any are drawn over it, so the × is the one way to unpin the oblast itself without opening Configure).
+  const toggleOblast = id => {
+    const prev = c(), cur = prev.pinned, unpinning = cur.includes(id);
+    const next = unpinning ? cur.filter(i => i !== id) : cur.length < W.ALERTS_PINNED_MAX ? [...cur, id] : cur;
+    it.cfg.pinned = next;
+    if (unpinning) it.cfg.pinnedRaions = prev.pinnedRaions.filter(rid => KUDYLETYT_REGION_OBLAST[rid] !== id);
+    save(); draw();
+  };
+  const toggleRaion = rid => {
+    const cur = c().pinnedRaions;
+    const next = cur.includes(rid) ? cur.filter(i => i !== rid) : cur.length < W.RAION_PINNED_MAX ? [...cur, rid] : cur;
+    it.cfg.pinnedRaions = next; save(); draw();
+  };
 
   // The best current estimate across every source: the alert-spread heuristic, a hand-marked threat, and (if
   // enabled) live tracks whose heading points roughly at the oblast. Always returns a point to draw the line from.
-  function primaryEstimate(x, now) {
+  // One estimate per PINNED oblast (not just the single most urgent): a threat can be heading towards more than
+  // one of your places at once, and each should show its own line and its own countdown, not just whichever is
+  // soonest overall.
+  function estimatesByOblast(x, now) {
     const pins = x.pinned.map(id => W.OBLAST_BY_ID[id]);
     const manual = x.manualFrom && x.manualSetAt ? { idx: W.OBLAST_BY_ID[x.manualFrom], setAt: x.manualSetAt } : null;
-    let best = null;
-    const take = (e, from, label) => { if (e && (!best || e.minLeft < best.minLeft)) best = { minLeft: e.minLeft, maxLeft: e.maxLeft, from, label }; };
+    const out = new Map();
     for (const t of pins) {
+      let best = null;
+      const take = (e, from, label) => { if (e && (!best || e.minLeft < best.minLeft)) best = { minLeft: e.minLeft, maxLeft: e.maxLeft, from, label }; };
       const a = W.estimateFromEvents(events, t, x.speeds[x.threat], now);
       if (a) take(a, PROJ[a.fromIdx], S.al.autoTag);
       if (manual && manual.idx !== t) { const m = W.estimateFromManual(manual, t, x.speeds[x.threat], now); if (m) take(m, PROJ[manual.idx], S.al.manualTag); }
@@ -1294,42 +1309,87 @@ MODULES.alerts.render = (body, ctx) => {
         const e = W.estimateFromTrack(tr, t, x.trackSpeeds[tr.type], now);
         if (e) take(e, W.projectPoint(tr.lat, tr.lon), S.al.trackTag(S.al.trackNames[tr.type]));
       }
+      if (best) out.set(t, best);
     }
-    return best;
+    return out;
   }
+  // The single soonest estimate across every pinned oblast — used only for the trip planner (the pessimistic,
+  // "earliest I'd need to act" end), not for display: each oblast shows its own estimate, not just this one.
+  const soonest = estMap => { let best = null; for (const e of estMap.values()) if (!best || e.minLeft < best.minLeft) best = e; return best; };
 
-  const buildMap = (x, rows) => {
-    const svg = svgEl('svg', { viewBox: `0 0 ${W.ALERTS_SPACE.w} ${W.ALERTS_SPACE.h}`, class: 'al-map', role: 'img', 'aria-label': S.al.mapLabel });
+  // The map keeps the same <svg>/<g> nodes across redraws (only their contents and the zoom transform change),
+  // so that transform can transition smoothly instead of popping — recreating the group would give CSS nothing
+  // to animate from.
+  const buildMap = (x, rows, raionStatus) => {
+    if (!mapSvg) {
+      mapSvg = svgEl('svg', { viewBox: `0 0 ${W.ALERTS_SPACE.w} ${W.ALERTS_SPACE.h}`, class: 'al-map', role: 'img', 'aria-label': S.al.mapLabel });
+      zoomG = svgEl('g', { class: 'al-zoom' });
+      mapSvg.append(zoomG);
+    }
+    zoomG.replaceChildren();
     const pinnedIdx = x.pinned.map(id => W.OBLAST_BY_ID[id]);
     for (const o of PROJ) {
       const row = rows && rows[o.idx];
       const level = row && row.active ? row.level || 'partial' : 'none';
       const pinned = pinnedIdx.includes(o.idx);
       const dist = x.focus ? W.nearestPinnedKm(o.idx, pinnedIdx) : null;
-      const op = pinned || dist === null ? 1 : Math.max(.22, 1 - dist / 900);
-      const g = svgEl('circle', { cx: o.x.toFixed(1), cy: o.y.toFixed(1), r: pinned ? 13 : 10, class: 'al-o ' + (level === 'red' ? 'r' : level === 'yellow' ? 'y' : level === 'partial' ? 'p' : 'n') + (pinned ? ' pin' : ''), tabindex: '0', role: 'button', 'aria-label': `${o.name}: ${S.al.level[level]}` });
+      // Falls off fast (not linearly): a neighbouring oblast should already read as background, not still half-bright.
+      const op = pinned || dist === null ? 1 : Math.max(.05, Math.exp(-dist / 120));
+      const g = svgEl('path', { d: W.GEO_PATHS[o.id], 'fill-rule': 'evenodd', 'vector-effect': 'non-scaling-stroke', class: 'al-o ' + (level === 'red' ? 'r' : level === 'yellow' ? 'y' : level === 'partial' ? 'p' : 'n') + (pinned ? ' pin' : ''), tabindex: '0', role: 'button', 'aria-label': `${o.name}: ${S.al.level[level]}` });
       g.style.opacity = op.toFixed(2);
       g.append(svgEl('title', {}));
       g.lastChild.textContent = o.name + ' — ' + S.al.level[level];
-      const toggle = () => { const cur = c().pinned; const next = cur.includes(o.id) ? cur.filter(i => i !== o.id) : cur.length < W.ALERTS_PINNED_MAX ? [...cur, o.id] : cur; it.cfg.pinned = next; save(); draw(); };
-      g.addEventListener('click', toggle);
-      g.addEventListener('keydown', e => { if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); toggle(); } });
-      svg.append(g);
+      g.addEventListener('click', () => toggleOblast(o.id));
+      g.addEventListener('keydown', e => { if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); toggleOblast(o.id); } });
+      zoomG.append(g);
+    }
+    // Raion-level status, shown for every pinned oblast whenever the source can tell it (kudyletyt.com only): a
+    // "partial" oblast's colour alone does not say which part, so each raion is drawn on top with its own colour,
+    // transparent where it is quiet. Always visible — but only clickable/pinnable with "pick individual raions" on
+    // (Configure). Off (the default), the shapes are purely informational: `pointer-events: none` lets a click pass
+    // straight through to the oblast underneath, so the plain one-click oblast toggle stays that simple for anyone
+    // who has not turned it on.
+    const liveRaions = x.raionMode ? x.pinnedRaions.filter(rid => x.pinned.includes(KUDYLETYT_REGION_OBLAST[rid])) : [];
+    if (x.source === 'kudyletyt') {
+      for (const rid of x.pinned.flatMap(id => W.raionsInOblast(id, KUDYLETYT_REGION_OBLAST))) {
+        const code = (raionStatus && raionStatus[rid]) || 'N';
+        const level = code === 'R' ? 'red' : code === 'Y' ? 'yellow' : 'none';
+        const pinned = liveRaions.includes(rid);
+        const cls = 'al-r ' + (code === 'R' ? 'r' : code === 'Y' ? 'y' : 'n') + (pinned ? ' pin' : '') + (x.raionMode ? ' pick' : '');
+        const attrs = { d: W.GEO_RAION_PATHS[rid], 'vector-effect': 'non-scaling-stroke', class: cls, 'aria-label': `${W.RAION_NAMES[rid]}: ${S.al.level[level]}` };
+        if (x.raionMode) { attrs.tabindex = '0'; attrs.role = 'button'; }
+        const rp = svgEl('path', attrs);
+        rp.append(svgEl('title', {}));
+        rp.lastChild.textContent = W.RAION_NAMES[rid] + ' — ' + S.al.level[level];
+        if (x.raionMode) {
+          rp.addEventListener('click', () => toggleRaion(rid));
+          rp.addEventListener('keydown', e => { if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); toggleRaion(rid); } });
+        }
+        zoomG.append(rp);
+      }
     }
     if (x.useTracks && tracksCache) for (const tr of tracksCache.tracks) {
       const p = W.projectPoint(tr.lat, tr.lon);
-      const mk = svgEl('path', { d: 'M0,-9 L6,7 L0,3 L-6,7 Z', class: 'al-tr al-tr-' + tr.type + (tr.active ? '' : ' stale'), transform: `translate(${p.x.toFixed(1)},${p.y.toFixed(1)}) rotate(${(tr.heading || 0).toFixed(0)})` });
+      const mk = svgEl('path', { d: 'M0,-9 L6,7 L0,3 L-6,7 Z', 'vector-effect': 'non-scaling-stroke', class: 'al-tr al-tr-' + tr.type + (tr.active ? '' : ' stale'), transform: `translate(${p.x.toFixed(1)},${p.y.toFixed(1)}) rotate(${(tr.heading || 0).toFixed(0)})` });
       mk.append(svgEl('title', {}));
       mk.lastChild.textContent = `${S.al.trackNames[tr.type]} (${tr.active ? S.al.trackActive : S.al.trackEnded})${tr.toward ? ' → ' + tr.toward : ''}`;
-      svg.append(mk);
+      zoomG.append(mk);
     }
-    const now = Date.now(), est = primaryEstimate(x, now);
-    if (est && pinnedIdx.length) {
-      // the pinned oblast the current estimate is actually aimed at: nearest, on the projected map, to its source point
-      const nearest = pinnedIdx.map(i => PROJ[i]).reduce((a, b) => (est.from.x - a.x) ** 2 + (est.from.y - a.y) ** 2 < (est.from.x - b.x) ** 2 + (est.from.y - b.y) ** 2 ? a : b);
-      svg.append(svgEl('line', { x1: est.from.x.toFixed(1), y1: est.from.y.toFixed(1), x2: nearest.x.toFixed(1), y2: nearest.y.toFixed(1), class: 'al-line' }));
+    const now = Date.now(), estMap = estimatesByOblast(x, now);
+    for (const [idx, est] of estMap) {
+      const to = PROJ[idx];
+      zoomG.append(svgEl('line', { x1: est.from.x.toFixed(1), y1: est.from.y.toFixed(1), x2: to.x.toFixed(1), y2: to.y.toFixed(1), 'vector-effect': 'non-scaling-stroke', class: 'al-line' }));
     }
-    return svg;
+    // Zoom and pan so every pinned oblast is in view (the whole country when none are pinned, or focus is off) — or,
+    // once one or more raions are pinned, zoom to just those instead, closer still.
+    const [bx0, by0, bx1, by1] = W.fitBounds(x.focus ? (liveRaions.length ? liveRaions : x.pinned) : []);
+    const { w: sw, h: sh } = W.ALERTS_SPACE;
+    // Capped, not uncapped: a single small oblast should fill the tile, but Configure's oblast list (not just the
+    // map) is always there to add a far-away one once you're zoomed in this close.
+    const scale = Math.min(sw / (bx1 - bx0), sh / (by1 - by0), 6);
+    const tx = sw / 2 - scale * (bx0 + bx1) / 2, ty = sh / 2 - scale * (by0 + by1) / 2;
+    zoomG.style.transform = `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${scale.toFixed(4)})`;
+    return mapSvg;
   };
 
   const draw = () => {
@@ -1343,23 +1403,39 @@ MODULES.alerts.render = (body, ctx) => {
       return;
     }
     // The map is shown as soon as data loads, pinned or not: clicking an oblast on it is how you pin your first one.
-    const now = Date.now(), est = x.pinned.length ? primaryEstimate(x, now) : null;
-    etaEl = h('div', { class: 'al-eta' + (est ? '' : ' dim'), text: est ? S.al.eta(est.minLeft, est.maxLeft) + (est.label ? ' — ' + est.label : '') : S.al.etaNone });
+    const now = Date.now(), estMap = estimatesByOblast(x, now);
     noteEl = h('div', { class: 'note al-note', text: x.manualFrom && x.manualSetAt ? S.al.manualNote(W.OBLASTS[W.OBLAST_BY_ID[x.manualFrom]].name, Math.round((now - x.manualSetAt) / 60000)) : S.al.disclaimer });
     placeEls = x.places.map(p => {
       const badge = h('span', { class: 'al-badge' });
       return { p, row: h('div', { class: 'al-p-row' }, h('span', { text: p.name }), badge), badge };
     });
+    // Each pinned oblast shows its own status and, if something is heading its way, its own countdown — a threat
+    // approaching one of your places must never be hidden just because another is even closer.
+    pinEls = x.pinned.map(id => {
+      const idx = W.OBLAST_BY_ID[id], row = rows[idx], level = row.active ? row.level || 'partial' : 'none';
+      const eta = h('div', { class: 'al-eta dim', text: S.al.etaNone });
+      // A visible, always-clickable way to unpin: once a raion is drawn over this oblast on the map, the oblast's
+      // own shape no longer gets the click (the raion on top does), so the map alone can no longer remove it.
+      const unpin = h('button', { class: 'al-x', type: 'button', 'aria-label': S.al.unpin(W.OBLASTS[idx].name), onclick: () => toggleOblast(id) }, '×');
+      return { idx, name: h('span', { class: 'al-pin al-' + level, text: W.OBLASTS[idx].name + ': ' + S.al.level[level] }), eta, unpin };
+    });
+    // A raion pinned by clicking it on the drilled-in map: its own status row, no separate ETA (the estimate stays
+    // oblast-level — a raion is too small to honestly give its own arrival estimate from this data).
+    const raionStatus = oblastCache.raions || {};
+    const liveRaions = x.raionMode ? x.pinnedRaions.filter(rid => x.pinned.includes(KUDYLETYT_REGION_OBLAST[rid])) : [];
+    const raionRows = liveRaions.map(rid => {
+      const code = raionStatus[rid] || 'N', level = code === 'R' ? 'red' : code === 'Y' ? 'yellow' : 'none';
+      const unpin = h('button', { class: 'al-x', type: 'button', 'aria-label': S.al.unpin(W.RAION_NAMES[rid]), onclick: () => toggleRaion(rid) }, '×');
+      return h('div', { class: 'al-pin-row' }, h('span', { class: 'al-pin al-' + level, text: W.RAION_NAMES[rid] + ': ' + S.al.level[level] }), unpin);
+    });
     root.replaceChildren(
-      buildMap(x, rows),
+      buildMap(x, rows, raionStatus),
+      h('div', { class: 'al-credit', text: S.al.mapCredit }),
       h('div', { class: 'al-info' },
         x.pinned.length
-          ? h('div', { class: 'al-pins' }, x.pinned.map(id => {
-            const idx = W.OBLAST_BY_ID[id], row = rows[idx], level = row.active ? row.level || 'partial' : 'none';
-            return h('span', { class: 'al-pin al-' + level, text: W.OBLASTS[idx].name + ': ' + S.al.level[level] });
-          }))
+          ? h('div', { class: 'al-pins' }, pinEls.map(pe => h('div', { class: 'al-pin-row' }, pe.name, pe.eta, pe.unpin)), raionRows)
           : h('div', { class: 'note al-note', text: S.al.pickHint }),
-        x.pinned.length ? etaEl : null, noteEl,
+        noteEl,
         placeEls.length ? h('div', { class: 'al-places' }, placeEls.map(pe => pe.row)) : null));
     tick();
     const bits = [S.al.sourceLabel[x.source], S.al.updated(Math.max(0, Math.round((now - oblastCache.ts) / 60000)))];
@@ -1370,10 +1446,15 @@ MODULES.alerts.render = (body, ctx) => {
 
   const tick = () => {
     const x = c(); if (!oblastCache || !x.pinned.length) return;
-    const now = Date.now(), est = primaryEstimate(x, now);
-    if (etaEl) { etaEl.textContent = est ? S.al.eta(est.minLeft, est.maxLeft) + (est.label ? ' — ' + est.label : '') : S.al.etaNone; etaEl.classList.toggle('dim', !est); }
+    const now = Date.now(), estMap = estimatesByOblast(x, now);
+    for (const pe of pinEls) {
+      const est = estMap.get(pe.idx);
+      pe.eta.textContent = est ? S.al.eta(est.minLeft, est.maxLeft) + (est.label ? ' — ' + est.label : '') : S.al.etaNone;
+      pe.eta.classList.toggle('dim', !est);
+    }
+    const best = soonest(estMap);
     for (const { p, badge } of placeEls) {
-      const v = W.tripCompare(est ? est.minLeft : null, p.minutes);
+      const v = W.tripCompare(best ? best.minLeft : null, p.minutes);
       badge.textContent = S.al.trip[v]; badge.className = 'al-badge al-' + v;
     }
   };
@@ -1429,11 +1510,35 @@ MODULES.alerts.render = (body, ctx) => {
     const token = h('input', { class: 'fi', type: 'password', value: x.token, placeholder: S.al.tokenPh, 'aria-label': S.al.token, autocomplete: 'off', spellcheck: 'false' });
     const tokenRow = fld(S.al.token, token), tokenHelp = h('div', { class: 'note', text: S.al.tokenHelp });
     const kudyNote = h('div', { class: 'note', text: S.al.kudyletytNote });
-    const showSource = () => { const kudy = source.value === 'kudyletyt'; tokenRow.hidden = kudy; tokenHelp.hidden = kudy; kudyNote.hidden = !kudy; };
-    source.addEventListener('change', showSource); showSource();
+    // Off by default: a raion's shape would sit on top of its oblast's on the map, so the plain one-click oblast
+    // toggle only stays that simple for everyone when this is off. Only someone who turns it on pays that cost.
+    const raionMode = mkChk(x.raionMode), raionModeRow = chkRow(S.al.raionModeLabel, raionMode);
+    const showRaion = () => { const show = source.value === 'kudyletyt' && raionMode.checked; raionHeading.hidden = !show; raionList.hidden = !show; };
+    const showSource = () => { const kudy = source.value === 'kudyletyt'; tokenRow.hidden = kudy; tokenHelp.hidden = kudy; kudyNote.hidden = !kudy; raionModeRow.hidden = !kudy; showRaion(); };
+    source.addEventListener('change', showSource);
+    raionMode.addEventListener('change', showRaion);
     const boxes = W.OBLASTS.map(o => ({ id: o.id, el: h('input', { type: 'checkbox', checked: x.pinned.includes(o.id), disabled: !x.pinned.includes(o.id) && x.pinned.length >= W.ALERTS_PINNED_MAX ? '' : null, 'aria-label': o.name }) }));
     const pickList = h('div', { class: 'lc-groups' }, boxes.map((b, i) => h('label', { class: 'lc-g' }, b.el, h('span', { text: W.OBLASTS[i].name }))));
     const focus = mkChk(x.focus);
+    // A raion picker, one group per oblast checked above. Rebuilt whenever an oblast is (un)checked; a raion
+    // already checked stays checked even while its group, or the whole picker, is hidden.
+    const checkedRaions = new Set(x.pinnedRaions);
+    const raionHeading = h('h3', { text: S.al.raions }), raionList = h('div', {});
+    const rebuildRaions = () => {
+      const groups = boxes.filter(b => b.el.checked).map(b => {
+        const rids = W.raionsInOblast(b.id, KUDYLETYT_REGION_OBLAST);
+        if (!rids.length) return null;
+        const rows = rids.map(rid => {
+          const el = h('input', { type: 'checkbox', checked: checkedRaions.has(rid), 'aria-label': W.RAION_NAMES[rid] });
+          el.addEventListener('change', () => { if (el.checked) checkedRaions.add(rid); else checkedRaions.delete(rid); });
+          return h('label', { class: 'lc-g' }, el, h('span', { text: W.RAION_NAMES[rid] }));
+        });
+        return h('div', {}, h('div', { class: 'note', text: W.OBLASTS[W.OBLAST_BY_ID[b.id]].name }), h('div', { class: 'lc-groups' }, rows));
+      }).filter(Boolean);
+      raionList.replaceChildren(...(groups.length ? groups : [h('div', { class: 'note', text: S.al.raionsHint })]));
+    };
+    for (const b of boxes) b.el.addEventListener('change', rebuildRaions);
+    rebuildRaions(); showSource();
     const threat = mkSel(S.al.threat, W.THREAT_TYPES.map(t => [t, S.al.threatNames[t]]), x.threat);
     const speeds = Object.fromEntries(W.THREAT_TYPES.map(t => [t, h('input', { class: 'fi', type: 'number', min: 1, max: 30000, step: 1, value: String(x.speeds[t]), 'aria-label': S.al.speedLabel(S.al.threatNames[t]) })]));
     const mFrom = mkSel(S.al.manualFrom, [['', S.al.manualNone], ...W.OBLASTS.map(o => [o.id, o.name])], x.manualFrom);
@@ -1447,8 +1552,9 @@ MODULES.alerts.render = (body, ctx) => {
     const useTracks = mkChk(x.useTracks);
     const trackSpeeds = Object.fromEntries(W.TRACK_TYPES.map(t => [t, h('input', { class: 'fi', type: 'number', min: 1, max: 30000, step: 1, value: String(x.trackSpeeds[t]), 'aria-label': S.al.speedLabel(S.al.trackNames[t]) })]));
     cfgModal(MODULES.alerts.title, [
-      fld(S.cf.name, name), fld(S.al.source, source), tokenRow, tokenHelp, kudyNote,
+      fld(S.cf.name, name), fld(S.al.source, source), tokenRow, tokenHelp, kudyNote, raionModeRow,
       h('h3', { text: S.al.oblasts }), pickList, chkRow(S.al.focus, focus),
+      raionHeading, raionList,
       h('h3', { text: S.al.estimate }), fld(S.al.threat, threat),
       ...W.THREAT_TYPES.map(t => fld(S.al.speedLabel(S.al.threatNames[t]), speeds[t])),
       fld(S.al.manualFrom, mFrom), chkRow(S.al.manualMark, mMark),
@@ -1466,7 +1572,7 @@ MODULES.alerts.render = (body, ctx) => {
       const tsp = {}; for (const t of W.TRACK_TYPES) tsp[t] = +trackSpeeds[t].value;
       if (notify.checked && typeof Notification !== 'undefined' && Notification.permission === 'default') Notification.requestPermission();
       applyCfg(it, ctx, {
-        name: name.value.trim(), source: source.value, token: token.value.trim(), pinned, focus: focus.checked, threat: threat.value, speeds: sp,
+        name: name.value.trim(), source: source.value, token: token.value.trim(), pinned, pinnedRaions: [...checkedRaions], raionMode: raionMode.checked, focus: focus.checked, threat: threat.value, speeds: sp,
         useTracks: useTracks.checked, trackSpeeds: tsp,
         manualFrom: mFrom.value, manualSetAt: mMark.checked ? Date.now() : (mFrom.value === x.manualFrom ? x.manualSetAt : undefined),
         places, notify: notify.checked, sound: sound.checked,

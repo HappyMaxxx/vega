@@ -3,6 +3,7 @@
 (function (g) {
 'use strict';
 
+const GEO = (typeof require === 'function' && typeof module !== 'undefined') ? require('./geo.js') : g.VEGA.geo;
 const pad = n => String(n).padStart(2, '0');
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
 const pick = (v, list, d) => list.includes(v) ? v : d;
@@ -411,10 +412,12 @@ const OBLAST_BY_ID = Object.fromEntries(OBLASTS.map((o, i) => [o.id, i]));
 const CODE_LEVEL = { R: 'red', Y: 'yellow', P: 'partial', N: null };          // v2 active_air_raid_alerts_by_oblast.json
 const ALERTS_ENDPOINT = 'https://api.alerts.in.ua/v2/iot/active_air_raid_alerts_by_oblast.json';
 // Two interchangeable status sources, per tile: the official API (a personal token, oblast *and* partial status),
-// or kudyletyt.com's own mirror of it (no token, but only whole-oblast alerts are detected — see docs/WIDGETS.md).
+// or kudyletyt.com's own mirror of it (no token; matched by region id against its own oblast/raion hierarchy, so
+// whole-oblast and partial status both work, and — unlike the official API — individual raions too).
 const ALERTS_SOURCES = ['alertsinua', 'kudyletyt'];
 const KUDYLETYT_ALERTS_ENDPOINT = 'https://api.kudyletyt.com/alerts';
 const ALERTS_PINNED_MAX = 6, ALERTS_PLACES_MAX = 8, ALERTS_FRESH_MIN = 90;    // an event older than this no longer drives an estimate
+const RAION_PINNED_MAX = 6;    // raions pinned inside a drilled-into oblast, separate from the oblast cap above
 const THREAT_TYPES = ['drone', 'cruise', 'ballistic'];
 // Typical published speeds (km/h), editable per tile. Rough and public: not a substitute for an official source.
 const THREAT_SPEEDS = { drone: 170, cruise: 880, ballistic: 4800 };
@@ -459,22 +462,31 @@ const tripCompare = (remainingMin, tripMin, margin = 10) => remainingMin == null
 
 // Equirectangular projection (longitude scaled by latitude, so the shape is not stretched) into a fixed, testable
 // coordinate space. The map in app.js just reads x/y; nothing here touches the DOM.
-const ALERTS_SPACE = { w: 640, h: 440, pad: 24 };
-// The same fixed transform backs projectOblasts() and project(): a point keeps the same x/y either way.
-const ALERTS_XFORM = (() => {
-  const lat0 = 48.4 * Math.PI / 180, cos = Math.cos(lat0);
-  const xs = OBLASTS.map(o => o.lon * cos), ys = OBLASTS.map(o => -o.lat);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const { w, h, pad } = ALERTS_SPACE, sx = (w - 2 * pad) / (x1 - x0), sy = (h - 2 * pad) / (y1 - y0), s = Math.min(sx, sy);
-  const ox = pad + (w - 2 * pad - (x1 - x0) * s) / 2, oy = pad + (h - 2 * pad - (y1 - y0) * s) / 2;
-  return { cos, x0, y0, s, ox, oy };
-})();
+// The map's coordinate space and projection come from geo.js (baked from the real oblast outlines), so a point
+// projected here lines up exactly with the boundary paths it draws alongside.
+const ALERTS_SPACE = GEO.SPACE;
 function projectPoint(lat, lon) {
-  const t = ALERTS_XFORM;
+  const t = GEO.XFORM;
   return { x: t.ox + (lon * t.cos - t.x0) * t.s, y: t.oy + (-lat - t.y0) * t.s };
 }
 function projectOblasts() {
   return OBLASTS.map((o, i) => ({ ...o, idx: i, ...projectPoint(o.lat, o.lon) }));
+}
+// The on-screen bounding box ([minX,minY,maxX,maxY]) that contains every one of the given oblasts' (or raions') real
+// outlines (not just their centre points), padded a little. Falls back to the whole map when the list is empty.
+// ids can mix oblast ids ('poltava') and raion region ids ('107') — whichever table has it wins.
+function fitBounds(ids, padding = 18) {
+  if (!ids.length) return [0, 0, ALERTS_SPACE.w, ALERTS_SPACE.h];
+  const boxes = ids.map(id => GEO.BBOX[id] || GEO.RAION_BBOX[id]).filter(Boolean);
+  if (!boxes.length) return [0, 0, ALERTS_SPACE.w, ALERTS_SPACE.h];
+  const x0 = Math.min(...boxes.map(b => b[0])) - padding, y0 = Math.min(...boxes.map(b => b[1])) - padding;
+  const x1 = Math.max(...boxes.map(b => b[2])) + padding, y1 = Math.max(...boxes.map(b => b[3])) + padding;
+  return [x0, y0, x1, y1];
+}
+// The raion region ids (that have geometry) belonging to one oblast, given the id -> oblast lookup the alert source
+// builds from kudyletyt.com's region hierarchy. Used to draw and pin raions once a single oblast is zoomed into.
+function raionsInOblast(oblastId, regionOblast) {
+  return Object.keys(GEO.RAION_PATHS).filter(rid => regionOblast[rid] === oblastId);
 }
 // Compass bearing (0-360, 0 = north) from a to b, and the signed angular gap between two bearings (-180..180).
 function bearingDeg(a, b) {
@@ -548,9 +560,10 @@ function alertsCfg(c) {
   }
   const manualFrom = typeof c.manualFrom === 'string' && c.manualFrom in OBLAST_BY_ID ? c.manualFrom : '';
   const manualSetAt = manualFrom !== '' && Number.isFinite(+c.manualSetAt) && +c.manualSetAt > 0 ? +c.manualSetAt : undefined;
+  const pinnedRaions = [...new Set((Array.isArray(c.pinnedRaions) ? c.pinnedRaions : []).filter(id => id in GEO.RAION_PATHS))].slice(0, RAION_PINNED_MAX);
   return {
     name: str(c.name, 40), source: pick(c.source, ALERTS_SOURCES, 'alertsinua'), token: str(c.token, 200),
-    pinned,
+    pinned, pinnedRaions, raionMode: !!c.raionMode,
     focus: c.focus !== false, threat: pick(c.threat, THREAT_TYPES, 'drone'), speeds: sp,
     useTracks: !!c.useTracks, trackSpeeds: tsp,
     manualFrom, manualSetAt, places, notify: !!c.notify, sound: !!c.sound,
@@ -564,9 +577,10 @@ const out = {
   NBU, nbuDate, parseNbu, convert, ratesCfg, MONO, ISO_NUM, parseMono, BINANCE, QUOTES, parseTicker,
   LINK_LAYOUTS, LINK_ICONS, LINK_SIZES, LINK_COLORS, linksCfg,
   SOUNDS, STREAMS, SYNTH, CUSTOM_MAX, SLEEP_OPTIONS, ambientCfg, createAmbient, noiseData,
-  OBLASTS, OBLAST_BY_ID, CODE_LEVEL, ALERTS_ENDPOINT, ALERTS_SOURCES, KUDYLETYT_ALERTS_ENDPOINT, ALERTS_PINNED_MAX, ALERTS_PLACES_MAX, ALERTS_FRESH_MIN, THREAT_TYPES, THREAT_SPEEDS,
+  OBLASTS, OBLAST_BY_ID, CODE_LEVEL, ALERTS_ENDPOINT, ALERTS_SOURCES, KUDYLETYT_ALERTS_ENDPOINT, ALERTS_PINNED_MAX, ALERTS_PLACES_MAX, ALERTS_FRESH_MIN, RAION_PINNED_MAX, THREAT_TYPES, THREAT_SPEEDS,
   parseOblastString, haversineKm, minutesRemaining, nearestPinnedKm, estimateFromEvents, estimateFromManual, tripCompare,
-  ALERTS_SPACE, projectOblasts, projectPoint, bearingDeg, bearingGap, alertsCfg,
+  ALERTS_SPACE, GEO_PATHS: GEO.PATHS, GEO_RAION_PATHS: GEO.RAION_PATHS, GEO_RAION_BBOX: GEO.RAION_BBOX, RAION_NAMES: GEO.RAION_NAMES,
+  projectOblasts, projectPoint, fitBounds, raionsInOblast, bearingDeg, bearingGap, alertsCfg,
   TRACKS_ENDPOINT, TRACK_TYPES, TRACK_SPEEDS, TRACK_CONE_DEG, parseTracks, estimateFromTrack,
 };
 (g.VEGA = g.VEGA || {}).w = out;

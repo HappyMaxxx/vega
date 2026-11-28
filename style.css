@@ -446,20 +446,33 @@ textarea.fi { font: 12px/1.45 var(--mono); resize: vertical; }
 @container (max-width: 190px) { .am-r { grid-template-columns: minmax(0, 1fr); gap: 0; } .am-i { display: none; } }
 
 /* ───── air-raid alerts (Ukraine) ───── */
-.al { height: 100%; display: flex; flex-direction: column; container-type: size; }
+.al { height: 100%; display: flex; flex-direction: column; container-type: size; position: relative; }
+.al-credit { position: absolute; right: 8px; top: 4px; font-size: 9px; color: var(--dim); opacity: .75; pointer-events: none; }
+@container (max-width: 220px), (max-height: 140px) { .al-credit { display: none; } }
 .al-empty { display: grid; gap: 8px; justify-items: start; align-content: center; height: 100%; padding: 0 14px; }
 .al-map { flex: 1 1 auto; min-height: 0; width: 100%; }
-.al-o { fill: var(--line2); stroke: var(--line); stroke-width: 1; cursor: pointer; }
+.al-zoom { transition: transform .5s ease; transform-origin: 0 0; }
+@media (prefers-reduced-motion: reduce) { .al-zoom { transition: none; } }
+.al-o { fill: var(--line2); stroke: var(--bg); stroke-width: 1; cursor: pointer; }
 .al-o:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .al-o.y { fill: var(--yellow); stroke: var(--yellow); }
 .al-o.p { fill: var(--hot); stroke: var(--hot); }
 .al-o.r { fill: var(--red); stroke: var(--red); }
 .al-o.pin { stroke: var(--accent); stroke-width: 2.5; }
+.al-r { fill: transparent; stroke: var(--line2); stroke-width: .6; pointer-events: none; }
+.al-r.pick { cursor: pointer; pointer-events: auto; }
+.al-r:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.al-r.y { fill: var(--yellow); stroke: var(--yellow); }
+.al-r.r { fill: var(--red); stroke: var(--red); }
+.al-r.pin { stroke: var(--accent); stroke-width: 2; }
 .al-line { stroke: var(--hot); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .al-info { flex: none; padding: 6px 12px 10px; display: grid; gap: 5px; font-size: 12px; }
-.al-pins { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--dim); }
+.al-pins { display: grid; gap: 2px 12px; color: var(--dim); }
+.al-pin-row { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
 .al-pin.al-red { color: var(--red); } .al-pin.al-yellow { color: var(--yellow); } .al-pin.al-partial { color: var(--hot); }
-.al-eta { color: var(--hi); font-weight: 500; } .al-eta.dim { color: var(--dim); font-weight: 400; }
+.al-eta { color: var(--hi); font-weight: 500; font-size: 11px; } .al-eta.dim { color: var(--dim); font-weight: 400; }
+.al-x { margin-left: auto; background: none; border: none; color: var(--dim); font-size: 13px; line-height: 1; cursor: pointer; padding: 0 2px; }
+.al-x:hover, .al-x:focus-visible { color: var(--hi); }
 .al-note { font-size: 11px; }
 .al-places { display: grid; gap: 2px; }
 .al-p-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: baseline; }

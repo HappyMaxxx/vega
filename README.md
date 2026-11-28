@@ -112,7 +112,9 @@ Add several tiles and give each its own name (for example *Home* and *Work*) to 
 
 > **This widget is specific to Ukraine too**, for the same reason as the outages widget: it exists to help people plan around Russia's attacks, not as general-purpose news.
 
-Pin the oblast(s) you care about (click a circle on the map, or choose them in Settings) and the tile shows their live status, a rough estimate of how soon an alert might reach you based on how the alert area has been spreading, and a trip planner that compares that estimate against the places you might go. Notifications are optional. Choose your status source per tile: the official [alerts.in.ua](https://alerts.in.ua/) API (a personal token, the most precise) or kudyletyt.com (below, no token, whole-oblast status only). See [docs/WIDGETS.md](docs/WIDGETS.md#air-raid-alerts-ukraine-) for exactly what the estimate can and cannot tell you — it is a planning aid, never a safety source.
+Pin the oblast(s) you care about (click one on the map, or choose them in Settings) and the tile shows their live status, a rough estimate of how soon an alert might reach you based on how the alert area has been spreading, and a trip planner that compares that estimate against the places you might go. Notifications are optional. Choose your status source per tile: the official [alerts.in.ua](https://alerts.in.ua/) API (a personal token, the most precise) or kudyletyt.com (below, no token). See [docs/WIDGETS.md](docs/WIDGETS.md#air-raid-alerts-ukraine-) for exactly what the estimate can and cannot tell you — it is a planning aid, never a safety source.
+
+With kudyletyt.com as the source, a pinned oblast always breaks down into its raions (districts) on the map, coloured only where there is a raion-level alert, so a "partial" oblast shows exactly which part — no setup needed. Turning on "pick individual raions" in Settings also makes them clickable: pin one too for a closer zoom and its own status row, or pick raions directly in Settings, grouped under their oblast. Off by default, so clicking an oblast on the map stays a plain one-click pin/unpin unless you turn it on.
 
 Optionally (off by default), it can also show live drone/missile tracks from [kudyletyt.com](https://www.kudyletyt.com/), an independent, volunteer-run monitoring project — not alerts.in.ua, not affiliated with VEGA, and with no formal API terms published, so treat it as best-effort. A track that is heading your way sharpens the estimate; turning it on asks its own permission.
 
@@ -193,6 +195,8 @@ npm test      # grid engine, data migration, moves and undo, keyboard modes, the
 | `state.js` | Defaults, `normalize()`, safe loading and backup |
 | `bgstore.js` | IndexedDB storage for a local wallpaper |
 | `outage.js` | Outage schedule logic (parsing, state, countdown), pure functions |
+| `geo.js` | Simplified Ukraine oblast and raion outlines (© OpenStreetMap contributors, ODbL; raions from kudyletyt.com), pure data |
+| `widgets.js` | Settings, formatting and estimates for the 0.5+ widgets, pure functions |
 | `app.js` | Widgets, command bar, hotkeys, rendering |
 | `popup.*`, `options.*` | Toolbar menu and the add-ons Preferences entry |
 | `icons/` | Extension icons |
@@ -209,8 +213,8 @@ See the checklist in [docs/WIDGETS.md](docs/WIDGETS.md#checklist) and the [chang
 
 - **0.4** Power outage schedule widget (shipped), more automatic sources as open data allows.
 - **0.5** Clock styles and alignment, per-tile link settings, world clocks, countdown, currency rates, ambient sounds (shipped).
-- **0.6** Air-raid alerts widget (shipped): the official alerts.in.ua status per oblast, a schematic map with your oblast(s) in focus, a spread-based arrival estimate, a trip planner, and optional live tracks from an independent project.
-- **Next** a real boundary map for that widget (licensed oblast polygons) and live target positions, once a source permits reuse.
+- **0.6** Air-raid alerts widget (shipped): a real, animated map of Ukraine's oblasts that zooms to the one(s) you pin, a choice of status source (official alerts.in.ua or kudyletyt.com), raion-level drill-down with kudyletyt.com, a spread-based arrival estimate, a trip planner, and optional live tracks from an independent project.
+- **Next** live target positions, once a source permits reuse.
 - **Ideas** a radio/music player, recorded sound loops.
 - **Later** GitHub panel (pull requests, reviews, CI), calendar (ICS) and Google Calendar/Tasks, Jira panel and Jira-style tasks with a board view, RSS, bookmarks and history widgets, an in-page link editor, optional AI in the command bar (your own key, stored locally), browser sync, packaging scripts, English/Ukrainian UI switch.
 

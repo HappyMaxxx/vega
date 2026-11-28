@@ -5,8 +5,10 @@
 Existing data is kept: every new setting is optional.
 
 ### Added
-- **Air-raid alerts widget (Ukraine).** Pin up to 6 oblasts and see their live alert status on a schematic map — click a circle to pin or unpin it. A rough, honestly-ranged arrival estimate derives from how the alert area has been spreading between polls, at a speed you pick per threat type; you can also mark a threat point and time by hand. A trip planner compares the estimate against places you might go (*comfortable* / *tight* / *won't make it*). Optional browser notification and sound when a pinned oblast turns active.
-- **Choice of alert status source, per tile.** The official [alerts.in.ua](https://alerts.in.ua/) API (a personal token, stored only in your browser; whole-oblast *and* partial status), or [kudyletyt.com](https://www.kudyletyt.com/) (no token; an independent, volunteer-run mirror of the same feed, whole-oblast status only — see *Known limitations*).
+- **Air-raid alerts widget (Ukraine).** Pin up to 6 oblasts and see their live alert status on a real, simplified map of Ukraine's oblast outlines (© OpenStreetMap contributors, ODbL, baked in — no map tiles) — click an oblast to pin or unpin it. The view zooms and pans to fit every pinned oblast, animated, and strongly dims the rest by distance (or shows the whole country with *focus* off). A rough, honestly-ranged arrival estimate derives from how the alert area has been spreading between polls, at a speed you pick per threat type; you can also mark a threat point and time by hand. A trip planner compares the estimate against places you might go (*comfortable* / *tight* / *won't make it*). Optional browser notification and sound when a pinned oblast turns active.
+- **Choice of alert status source, per tile.** The official [alerts.in.ua](https://alerts.in.ua/) API (a personal token, stored only in your browser), or [kudyletyt.com](https://www.kudyletyt.com/) (no token; an independent, volunteer-run mirror of the same feed, matched by region id against its own oblast/raion/hromada hierarchy, so whole-oblast and partial status both work — see *Known limitations*).
+- **Raion-level status (kudyletyt.com only).** A pinned oblast's raions (districts) always appear as their own shapes on the map, each with its own live status — so a "partial" oblast shows exactly which part, with no setup needed.
+- **Clicking a raion to pin it (same source, off by default).** Turn on "pick individual raions" in *Configure…* to make raions clickable like oblasts. Pin one on the map, or from the raion list (grouped under its oblast, up to 6 at a time), to keep it zoomed and listed even when its status is quiet. Off by default so the plain one-click oblast toggle stays that simple for everyone who does not need this — a raion's shape sits on top of its oblast's, so with it off a click passes straight through to the oblast beneath, and with it on, unpinning the oblast itself moves to the **×** next to its name below the map. A handful of occupied Crimean and Luhansk raions have no tracking data at all through this source (see *Known limitations*).
 - **Live tracks (optional, off by default).** The alerts widget can also show individual drone/missile tracks from kudyletyt.com. A track heading your way sharpens the estimate and draws its own line on the map; turning it on (or choosing kudyletyt.com as the alert source) asks a shared permission.
 - Every configurable tile's *Configure…* now has a consistent list-editor pattern for add/remove rows (places, custom sounds, events, zones), shared across widgets.
 
@@ -16,8 +18,10 @@ Existing data is kept: every new setting is optional.
 - New cache key `hud.alerts` (the last known oblast statuses and, if enabled, tracks — no personal data).
 
 ### Known limitations
-- The alerts map is schematic (oblast centre points, not traced borders): VEGA has no licensed boundary data for all 27 oblasts yet.
-- kudyletyt.com (both as an alert source and for live tracks) is an unofficial, volunteer-run project with no formal terms; its data can be late, incomplete or wrong, and the feature may be adjusted if its maintainers ask. As an alert source it also only detects whole-oblast alerts, not partial ones.
+- The map's outlines are simplified for a small SVG, not surveying-grade.
+- kudyletyt.com (both as an alert source and for live tracks) is an unofficial, volunteer-run project with no formal terms; its data can be late, incomplete or wrong, and the feature may be adjusted if its maintainers ask.
+- Raion boundaries and status come from kudyletyt.com only. A handful of occupied Crimean and Luhansk raions are not in its hierarchy at all, so they show no status; a few raions renamed since this was baked in are matched under their current name.
+- A pinned raion shows its own status but not its own arrival estimate — the estimate stays oblast-level, since a raion is too small to honestly estimate for from this data.
 - It is a planning aid, not a safety source. Always follow the official alert and the sirens.
 
 ## 0.5.0
