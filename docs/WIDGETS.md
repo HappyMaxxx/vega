@@ -60,6 +60,7 @@ Groups of links. Each tile shows all groups, only one tab, or a hand-picked set 
 - **Quick add:** the same dialog has *Add a link* (group, name, `https://` address); the link is added to the group at once. Other links are still edited as JSON in Settings.
 - **Colours:** link dots use each link's own colour, or the theme palette when "Use theme colours for link dots" is on (default for new installs).
 - **Keyboard:** `Enter` goes inside; arrows or `h j k l` move to the nearest link in that direction; `Enter` opens it, `Ctrl+Enter` opens a new tab.
+- **Planned (next version): independent link sets per tile.** Right now every Links tile draws from the same shared pool of groups (`state.groups`) and just filters which ones it shows — editing a group's links from one tile also changes it everywhere else that group appears. The plan is for each Links tile to own its own links (its own groups, add/remove/reorder), so two Links tiles can be configured and managed fully independently of each other. Needs a data-model change (`state.groups` is currently global); existing boards must keep working after the migration.
 
 ### Outages ✅
 Whether the power is on right now, live second-by-second countdown to the next change, and today's and tomorrow's schedule (Kyiv time).
@@ -266,7 +267,7 @@ Clipboard shelf, habit streaks, world clocks, currency rates, system stats (not 
 - [ ] Ambient sounds: recorded loops
 - [ ] Radio and music player (internet radio, local songs)
 - [ ] Wallpaper presets (postponed)
-- [ ] In-page link editor (not a widget, but unlocks per-tile link lists)
+- [ ] In-page link editor, and independent link sets per tile (each Links tile owns its own groups instead of sharing one global pool)
 
 ---
 
