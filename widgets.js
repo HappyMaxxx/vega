@@ -228,14 +228,31 @@ function ratesCfg(c) {
 /* ───────────── links layout ───────────── */
 const LINK_LAYOUTS = ['columns', 'list', 'chips'], LINK_ICONS = ['dot', 'letter', 'none'], LINK_SIZES = ['small', 'normal', 'large'];
 const LINK_COLORS = ['', 'accent', 'green', 'aqua', 'blue', 'purple', 'yellow', 'hot', 'red'];
+const LINKS_GROUPS_MAX = 20, LINKS_PER_GROUP_MAX = 40;        // generous: this is the tile's own list now, not a shared pool
+const newGroupId = () => 'g' + Math.random().toString(36).slice(2, 9);
+
+// Each Links tile owns its groups (since 0.7.0 — see docs/WIDGETS.md). A group with no name and no links is
+// dropped, same as an empty place/event elsewhere; a link needs a name and an http(s) address to survive.
+function linkGroups(raw) {
+  if (!Array.isArray(raw)) return undefined;
+  const out = raw.filter(isObj).slice(0, LINKS_GROUPS_MAX).map(g => {
+    const name = str(g.name, 40);
+    const links = (Array.isArray(g.links) ? g.links : []).filter(isObj)
+      .map(l => ({ name: str(l.name, 60), url: typeof l.url === 'string' ? l.url.trim() : '', color: pick(l.color, LINK_COLORS, '') }))
+      .filter(l => l.name && /^https?:\/\/\S+$/i.test(l.url))
+      .slice(0, LINKS_PER_GROUP_MAX)
+      .map(l => ({ name: l.name, url: l.url, ...(l.color ? { color: l.color } : {}) }));
+    return { id: typeof g.id === 'string' && g.id ? g.id : newGroupId(), name, links };
+  }).filter(g => g.name || g.links.length);
+  return out.length ? out : undefined;
+}
 
 function linksCfg(c) {
   c = isObj(c) ? c : {};
   return {
     ...c,
     name: str(c.name, 40),
-    tab: typeof c.tab === 'string' && c.tab ? c.tab : undefined,
-    groups: Array.isArray(c.groups) && c.groups.length ? c.groups.filter(x => typeof x === 'string') : undefined,
+    groups: linkGroups(c.groups),
     layout: pick(c.layout, LINK_LAYOUTS, 'columns'),
     cols: int(c.cols, 0, 0, 4),
     align: pick(c.align, ALIGN_H, 'left'),
@@ -575,7 +592,7 @@ const out = {
   COMMON_ZONES, validZone, zoneLabel, worldCfg, zoneNow, diffText, DEFAULT_ZONES,
   parseLocal, countdownCfg, countdown, sortEvents,
   NBU, nbuDate, parseNbu, convert, ratesCfg, MONO, ISO_NUM, parseMono, BINANCE, QUOTES, parseTicker,
-  LINK_LAYOUTS, LINK_ICONS, LINK_SIZES, LINK_COLORS, linksCfg,
+  LINK_LAYOUTS, LINK_ICONS, LINK_SIZES, LINK_COLORS, LINKS_GROUPS_MAX, LINKS_PER_GROUP_MAX, newGroupId, linkGroups, linksCfg,
   SOUNDS, STREAMS, SYNTH, CUSTOM_MAX, SLEEP_OPTIONS, ambientCfg, createAmbient, noiseData,
   OBLASTS, OBLAST_BY_ID, CODE_LEVEL, ALERTS_ENDPOINT, ALERTS_SOURCES, KUDYLETYT_ALERTS_ENDPOINT, ALERTS_PINNED_MAX, ALERTS_PLACES_MAX, ALERTS_FRESH_MIN, RAION_PINNED_MAX, THREAT_TYPES, THREAT_SPEEDS,
   parseOblastString, haversineKm, minutesRemaining, nearestPinnedKm, estimateFromEvents, estimateFromManual, tripCompare,

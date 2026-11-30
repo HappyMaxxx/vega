@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0 (in progress)
+
+Existing data is kept: every new setting is optional.
+
+### Added
+- **Links: independent link sets per tile.** Each Links tile owns its groups outright instead of sharing one global pool, with an in-page editor (add/remove/reorder groups and links, no more JSON). A pre-0.7 tile's selection is copied into its own groups the first time it renders, additively; nothing is lost.
+
+### Planned
+- **RSS reader.** Latest items from feeds you add.
+- **Bookmarks.** Browse/search your browser bookmarks in a tile.
+- **Daylight.** Sunrise, sunset and day length, computed offline from a saved location (its own, set the same way as the weather widget's city search) — no network request.
+
 ## 0.6.0
 
 Existing data is kept: every new setting is optional.

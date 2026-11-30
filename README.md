@@ -86,7 +86,7 @@ Shortcuts are matched by physical key (`event.code`), so they work with any keyb
 | `Shift` + `1`–`9` | Send the focused tile to workspace N |
 | `1`–`9` | Switch workspace |
 | `a` | Add a module |
-| `e` | Edit mode (grid, tile buttons, link tab picker) |
+| `e` | Edit mode (grid, tile buttons) |
 | `Space` | Start or pause the timer (timer tile focused) |
 | `,` | Settings |
 | `?` | Keyboard shortcuts |
@@ -172,7 +172,7 @@ Wallpaper files are not part of exports. Move between browsers with **Settings �
 
 ## Customising
 
-Open settings with `,`: theme, accent colour, link groups (JSON for now), weather location, timer lengths, default search engine and wallpaper. The extension toolbar button opens a small menu with the same Settings entry, and the add-ons page has a *Preferences* button that does the same.
+Open settings with `,`: theme, accent colour, weather location, timer lengths, default search engine and wallpaper. Links are edited per tile instead (each Links tile's own *Configure…*). The extension toolbar button opens a small menu with the same Settings entry, and the add-ons page has a *Preferences* button that does the same.
 
 ## Development
 
@@ -214,9 +214,10 @@ See the checklist in [docs/WIDGETS.md](docs/WIDGETS.md#checklist) and the [chang
 - **0.4** Power outage schedule widget (shipped), more automatic sources as open data allows.
 - **0.5** Clock styles and alignment, per-tile link settings, world clocks, countdown, currency rates, ambient sounds (shipped).
 - **0.6** Air-raid alerts widget (shipped): a real, animated map of Ukraine's oblasts that zooms to the one(s) you pin, a choice of status source (official alerts.in.ua or kudyletyt.com), raion-level drill-down with kudyletyt.com, a spread-based arrival estimate, a trip planner, and optional live tracks from an independent project.
-- **Next** live target positions, once a source permits reuse.
+- **0.7 (in progress)** Links: each tile now owns its groups outright, with an in-page editor (no more JSON) — plus an RSS reader, a bookmarks widget, and a Daylight widget (sunrise, sunset, day length, offline).
+- **Next** live target positions for air-raid alerts, once a source permits reuse.
 - **Ideas** a radio/music player, recorded sound loops.
-- **Later** GitHub panel (pull requests, reviews, CI), calendar (ICS) and Google Calendar/Tasks, Jira panel and Jira-style tasks with a board view, RSS, bookmarks and history widgets, an in-page link editor, optional AI in the command bar (your own key, stored locally), browser sync, packaging scripts, English/Ukrainian UI switch.
+- **Later** GitHub panel (pull requests, reviews, CI), calendar (ICS) and Google Calendar/Tasks, Jira panel and Jira-style tasks with a board view, optional AI in the command bar (your own key, stored locally), browser sync, packaging scripts, English/Ukrainian UI switch.
 
 ## License
 

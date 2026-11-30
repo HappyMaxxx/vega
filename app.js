@@ -789,13 +789,34 @@ MODULES.notes.render = (body, ctx) => {
   return { commit: commitNow, destroy: commitNow, enter: () => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } };
 };
 
-const gkey = g => (g.tab || '') + '/' + g.name;           // groups are referenced by tab and name: ids are rebuilt when links are edited in Settings
+const gkey = g => (g.tab || '') + '/' + g.name;           // only used to resolve a pre-0.7 tile's old reference
+const ownsLinkGroups = g => Array.isArray(g) && g.every(x => x && typeof x === 'object' && !Array.isArray(x));   // the new, owned shape (incl. "owns zero groups")
+
+// Pre-0.7 tiles referenced a shared, board-wide `state.groups` pool, by a tab name or by a list of "tab/name" keys.
+// A read-only resolve of that old selection (used by the command bar before a tile has even rendered once) and the
+// one-time, additive migration into the tile's own `cfg.groups` (used when it does render) both start here.
+function resolveOldLinkGroups(cfg) {
+  const refs = Array.isArray(cfg.groups) ? cfg.groups.filter(x => typeof x === 'string') : null;
+  return state.groups.filter(sg => refs ? refs.includes(gkey(sg)) : (!cfg.tab || sg.tab === cfg.tab));
+}
+// Since 0.7.0 every Links tile owns its groups outright (`cfg.groups`, full `{id, name, links}` objects) so two
+// tiles can be edited independently. This copies a tile's old selection into its own `cfg.groups` the first time
+// it renders after the update, then drops the now-meaningless `cfg.tab` — a one-time, additive migration; `state.
+// groups` itself is left untouched (still round-trips through export/import) in case anything else still expects it.
+function migrateLinksCfg(it) {
+  if (ownsLinkGroups(it.cfg.groups)) return;
+  const selected = resolveOldLinkGroups(it.cfg);
+  it.cfg.groups = selected.map(sg => ({ id: W.newGroupId(), name: sg.name, links: sg.links.map(l => ({ ...l })) }));
+  delete it.cfg.tab;
+  save();
+}
 
 MODULES.links.render = (body, ctx) => {
   const it = ctx.it;
+  migrateLinksCfg(it);
   const draw = () => {
     const c = W.linksCfg(it.cfg);
-    const groups = state.groups.filter(g => c.groups ? c.groups.includes(gkey(g)) : (!c.tab || g.tab === c.tab));
+    const groups = c.groups || [];
     const mark = l => {
       if (c.icons === 'none') return null;
       const col = dotColor(l);
@@ -809,15 +830,8 @@ MODULES.links.render = (body, ctx) => {
     if (c.cols) lg.style.gridTemplateColumns = `repeat(${c.cols}, minmax(0, 1fr))`;
     if (c.color) lg.style.setProperty('--lgh', `var(--${c.color})`);
     body.replaceChildren(groups.length ? lg : h('div', { class: 'empty' }, S.linksEmpty));
-    if (!ctx.editing) ctx.setStatus(c.groups ? '' : it.cfg.tab || '');
   };
   draw();
-  if (ctx.editing) {
-    const tabs = [...new Set(state.groups.map(g => g.tab).filter(Boolean))];
-    const sel = h('select', { 'aria-label': S.linksTabPick, onchange: () => { it.cfg.tab = sel.value || undefined; save(); draw(); } },
-      h('option', { value: '' }, S.linksAll), tabs.map(t => h('option', { value: t, selected: t === it.cfg.tab }, t)));
-    ctx.setStatus(sel);
-  }
   body.addEventListener('keydown', e => {              // arrows or h/j/k/l: nearest link in that direction
     const dir = DIRS[e.code]; if (!dir || e.ctrlKey || e.altKey || e.metaKey) return;
     const links = [...body.querySelectorAll('a.lk')], cur = links.indexOf(document.activeElement);
@@ -828,8 +842,9 @@ MODULES.links.render = (body, ctx) => {
     if (n) { n.a.focus(); n.a.scrollIntoView({ block: 'nearest' }); }
   });
 
+  // Groups and their links are edited in place here — an own list editor nested inside another, no JSON involved.
   const configure = () => {
-    const x = W.linksCfg(it.cfg), picked = new Set(x.groups || []);
+    const x = W.linksCfg(it.cfg);
     const name = mkText(S.cf.name, x.name, S.cf.namePh, 40);
     const layout = mkSel(S.lc.layout, W.LINK_LAYOUTS.map(v => [v, S.lc.layouts[v]]), x.layout);
     const cols = mkSel(S.lc.cols, [[0, S.lc.colsAuto], [1, '1'], [2, '2'], [3, '3'], [4, '4']], x.cols);
@@ -838,23 +853,24 @@ MODULES.links.render = (body, ctx) => {
     const size = mkSel(S.lc.size, W.LINK_SIZES.map(v => [v, S.lc.sizes[v]]), x.size);
     const color = mkSel(S.lc.color, W.LINK_COLORS.map(v => [v, v ? S.lc.colors[v] : S.lc.colorAuto]), x.color);
     const headers = mkChk(x.headers), newTab = mkChk(x.newTab);
-    const boxes = state.groups.map(g => ({ g, el: h('input', { type: 'checkbox', checked: picked.has(gkey(g)), 'aria-label': (g.tab ? g.tab + ' / ' : '') + g.name }) }));
-    const groupList = h('div', { class: 'lc-groups' }, boxes.map(b => h('label', { class: 'lc-g' }, b.el, h('span', { text: (b.g.tab ? b.g.tab + ' / ' : '') + b.g.name }))));
-    // quick add: a new link without leaving the page
-    const qg = mkSel(S.lc.quickGroup, state.groups.map((g, i) => [i, (g.tab ? g.tab + ' / ' : '') + g.name]), 0);
-    const qn = mkText(S.lc.quickName, '', S.lc.quickName, 40), qu = mkText(S.lc.quickUrl, '', S.lc.quickUrl, 500);
-    const qAdd = () => {
-      const g = state.groups[+qg.value], n = qn.value.trim(), u = qu.value.trim();
-      if (!g || !n || !/^https?:\/\/\S+$/i.test(u)) return toast(S.lc.quickBad);
-      g.links.push({ name: n, url: u });
-      qn.value = ''; qu.value = ''; save(); refresh('links'); toast(S.lc.quickDone); qn.focus();
-    };
-    const quick = state.groups.length ? [h('h3', { text: S.lc.quickAdd }), fld(S.lc.quickGroup, qg), fld(S.lc.quickName, qn), fld(S.lc.quickUrl, qu), h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: qAdd }, S.cf.add))] : [];
-    cfgModal(MODULES.links.title, [fld(S.cf.name, name), h('h3', { text: S.lc.groups }), h('div', { class: 'note', text: S.lc.groupsAuto }), groupList,
+    const groupsEd = listEditor(x.groups || [], g => {
+      const gname = mkText(S.lc.groupName, g.name, S.lc.groupName, 40);
+      const linksEd = listEditor(g.links, l => {
+        const lname = mkText(S.lc.linkName, l.name, S.lc.linkName, 60);
+        const url = h('input', { class: 'fi', type: 'url', value: l.url || '', placeholder: S.lc.linkUrl, 'aria-label': S.lc.linkUrl });
+        const lcolor = mkSel(S.lc.color, W.LINK_COLORS.map(v => [v, v ? S.lc.colors[v] : S.lc.colorAuto]), l.color || '');
+        return { el: h('div', { class: 'led-f lk-f' }, lname, url, lcolor), read: () => ({ name: lname.value.trim(), url: url.value.trim(), color: lcolor.value }), focus: () => lname.focus() };
+      }, () => ({ name: '', url: '', color: '' }), W.LINKS_PER_GROUP_MAX);
+      return {
+        el: h('div', { class: 'lkg-ed' }, gname, linksEd.el),
+        read: () => ({ id: g.id, name: gname.value.trim(), links: linksEd.read() }),
+        focus: () => gname.focus(),
+      };
+    }, () => ({ id: W.newGroupId(), name: '', links: [] }), W.LINKS_GROUPS_MAX);
+    cfgModal(MODULES.links.title, [fld(S.cf.name, name), h('h3', { text: S.lc.groups }), h('div', { class: 'lkg-groups' }, groupsEd.el),
       h('h3', { text: S.lc.layout }), fld(S.lc.layout, layout), fld(S.lc.cols, cols), fld(S.cf.horizontal, align), fld(S.lc.icons, icons), fld(S.lc.size, size), fld(S.lc.color, color),
-      chkRow(S.lc.headers, headers), chkRow(S.lc.newTab, newTab), ...quick], () => {
-      const chosen = boxes.filter(b => b.el.checked).map(b => gkey(b.g));
-      applyCfg(it, ctx, { name: name.value.trim(), groups: chosen.length ? chosen : undefined, layout: layout.value, cols: +cols.value || undefined, align: align.value, icons: icons.value, size: size.value, color: color.value, headers: headers.checked, newTab: newTab.checked });
+      chkRow(S.lc.headers, headers), chkRow(S.lc.newTab, newTab)], () => {
+      applyCfg(it, ctx, { name: name.value.trim(), groups: groupsEd.read(), layout: layout.value, cols: +cols.value || undefined, align: align.value, icons: icons.value, size: size.value, color: color.value, headers: headers.checked, newTab: newTab.checked });
       draw(); closeLayer();
     });
   };
@@ -2145,10 +2161,18 @@ function commands() {
   return c;
 }
 
+// Every Links tile owns its groups (since 0.7.0), so the command bar searches those directly — this is what is
+// actually on the board, not the legacy shared `state.groups` pool a tile may no longer even reference.
 function linkItems() {
   const out = [];
-  for (const g of state.groups) for (const l of g.links) {
-    out.push({ label: l.name, sub: host(l.url), hint: g.name, kind: 'link', color: dotColor(l), score: 2, run: e => openUrl(l.url, e && (e.ctrlKey || e.metaKey)) });
+  for (const ws of state.ws) for (const it of ws.items) {
+    if (it.type !== 'links') continue;
+    // A tile on a workspace not yet opened this session may not have rendered (and so not migrated) yet: fall back
+    // to resolving its old reference directly, so the search is never missing links just because of that.
+    const groups = ownsLinkGroups(it.cfg.groups) ? (W.linksCfg(it.cfg).groups || []) : resolveOldLinkGroups(it.cfg);
+    for (const g of groups) for (const l of g.links) {
+      out.push({ label: l.name, sub: host(l.url), hint: g.name, kind: 'link', color: dotColor(l), score: 2, run: e => openUrl(l.url, e && (e.ctrlKey || e.metaKey)) });
+    }
   }
   return out;
 }
@@ -2293,8 +2317,6 @@ function openSettings() {
   const s = state.settings, f = {};
   const field_ = (k, label, type, val) => { const i = h('input', { class: 'fi', type, value: val, step: type === 'number' ? 'any' : null }); f[k] = i; return h('label', { class: 'fr' }, h('span', { text: label }), i); };
   const eng = h('select', { class: 'fi' }, Object.entries(s.engines).map(([k, v]) => h('option', { value: k, selected: k === s.engine }, `${v[1]} (!${k})`)));
-  const ta = h('textarea', { class: 'fi', rows: 12, spellcheck: 'false', 'aria-label': S.setLinksAria });
-  ta.value = JSON.stringify(state.groups.map(({ tab, name, links }) => ({ tab, name, links })), null, 1);
   // Appearance: changes preview live and are reverted unless Save is pressed.
   const orig = { theme: s.theme, accent: s.accent, linkTheme: s.linkTheme, bgFit: s.bgFit };
   let committed = false;
@@ -2391,12 +2413,6 @@ function openSettings() {
   });
 
   const apply = () => {
-    let groups;
-    try {
-      groups = JSON.parse(ta.value);
-      if (!Array.isArray(groups) || groups.some(g => !g || typeof g.name !== 'string' || !Array.isArray(g.links))) throw new Error('shape');
-    } catch { return toast(S.setLinksBad); }
-    state.groups = groups.map(g => ({ id: uid(), tab: g.tab || '', name: g.name, links: g.links.filter(l => l && l.name && l.url) }));
     s.place = f.place.value.trim() || s.place;
     s.lat = parseFloat(f.lat.value) || s.lat; s.lon = parseFloat(f.lon.value) || s.lon;
     s.focusMin = clamp(parseInt(f.focusMin.value, 10) || 25, 1, 180); s.breakMin = clamp(parseInt(f.breakMin.value, 10) || 5, 1, 60);
@@ -2431,7 +2447,6 @@ function openSettings() {
     isExt ? h('label', { class: 'fr' }, h('span', { text: S.setFocusPage }), h('span', { class: 'row' }, focusBox)) : null,
     isExt ? h('label', { class: 'fr' }, h('span', { text: S.setFocusForget }), h('span', { class: 'row' }, forgetBox)) : null,
     isExt ? h('div', { class: 'note' }, S.focusNote) : null,
-    h('h3', { text: S.setLinks }), ta,
     h('h3', { text: S.setData }),
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: exportData }, S.export), h('button', { class: 'btn', onclick: importData }, S.import),
       h('button', { class: 'btn', onclick: () => { if (confirm(S.resetConfirm)) { committed = true; backupNow(); state = VEGA.state.normalize(null); flush(); applyBg(); closeLayer(); renderAll(); } } }, S.resetAll)),

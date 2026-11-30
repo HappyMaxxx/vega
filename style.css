@@ -402,6 +402,10 @@ textarea.fi { font: 12px/1.45 var(--mono); resize: vertical; }
 .cd-f .fi[type="date"], .cd-f .fi[type="time"] { flex: 0 1 140px; } .led-c { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--dim); }
 .fx-code { text-transform: uppercase; }
 .lc-groups { display: flex; flex-wrap: wrap; gap: 4px 16px; } .lc-g { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.lkg-ed { display: grid; gap: 6px; width: 100%; padding: 8px; border: 1px solid var(--line2); border-radius: 6px; }
+.lkg-ed > .fi:first-child { font-weight: 600; }
+.lk-f select.fi { flex: 0 1 120px; }
+.led-r:has(.lkg-ed) { align-items: flex-start; }
 
 /* ───── world clocks ───── */
 .wc { height: 100%; overflow: auto; padding: 2px 14px 8px; display: grid; align-content: center; gap: 6px; container-type: inline-size; }

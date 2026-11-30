@@ -65,8 +65,7 @@ const S = {
   tasksEmpty: 'Nothing here yet. Add a task above, or press / and type "+ text".',
   tasksOpen: (n) => `${n} open`,
   notesPlaceholder: 'notes…', notesLabel: 'Notes',
-  linksEmpty: 'No links here. Add some in settings (comma key).',
-  linksTabPick: 'Which tab to show', linksAll: 'all',
+  linksEmpty: 'No links here yet. Add some in Configure…',
   // outages (UI namespace `S.ou`, plus legacy keys kept for compatibility)
   // outages (Ukrainian UI namespace `S.ou`, plus legacy keys kept for compatibility)
   tileConfigure: 'Configure…', cmdConfigureTile: 'Configure selected widget',
@@ -221,8 +220,6 @@ const S = {
   cityNone: 'No matches', cityFail: 'Search failed. Check your connection or enter the coordinates yourself.',
   cityDenied: 'Permission was not granted. Enter the coordinates yourself.', cityPicked: (n) => `Selected ${n}. Save to apply.`,
   bgVideoNote: 'Video plays muted and loops; it pauses when the tab is hidden.',
-  setLinks: 'Links (JSON)', setLinksAria: 'Links as JSON',
-  setLinksBad: 'Links: invalid JSON. Expected an array of groups {tab, name, links}.',
   setData: 'Data', export: 'Export', import: 'Import', resetAll: 'Reset everything',
   resetConfirm: 'Reset layout, tasks and links to defaults?',
   setAppearance: 'Appearance', accentLow: 'Low contrast on this theme',
@@ -285,12 +282,11 @@ const S = {
   },
   // links settings
   lc: {
-    groups: 'Groups to show', groupsAuto: 'Follow the tab filter (all groups when no tab is set)', layout: 'Layout', layouts: { columns: 'Columns', list: 'One column', chips: 'Chips (compact)' },
+    groups: 'Groups', groupName: 'Group name', layout: 'Layout', layouts: { columns: 'Columns', list: 'One column', chips: 'Chips (compact)' },
     cols: 'Columns', colsAuto: 'Automatic', icons: 'Link marker', iconsOpt: { dot: 'Coloured dot', letter: 'First letter', none: 'None' },
     size: 'Text size', sizes: { small: 'Small', normal: 'Normal', large: 'Large' }, color: 'Heading colour', colorAuto: 'Theme default',
     colors: { accent: 'Accent', green: 'Green', aqua: 'Aqua', blue: 'Blue', purple: 'Purple', yellow: 'Yellow', hot: 'Highlight', red: 'Red' },
-    headers: 'Show group names', newTab: 'Open links in a new tab', quickAdd: 'Add a link', quickGroup: 'Group', quickName: 'Name', quickUrl: 'Address (https://…)',
-    quickBad: 'Enter a name and an address that starts with https://', quickDone: 'Link added',
+    headers: 'Show group names', newTab: 'Open links in a new tab', linkName: 'Name', linkUrl: 'Address (https://…)',
   },
   // air-raid alerts (Ukraine)
   al: {

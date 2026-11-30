@@ -55,12 +55,12 @@ Free text, saved as you type. Each notes tile has its own text (it travels with 
 - Keyboard: `Enter` puts the caret in the text; `Esc` comes out.
 
 ### Links ✅
-Groups of links. Each tile shows all groups, only one tab, or a hand-picked set of groups. Every tile has its own look.
-- **Settings (`cfg`, in *Configure…*):** `groups` (list of `tab/name` keys; empty = follow `tab`, the edit-mode tab picker), `layout` (`columns` | `list` | `chips`), `cols` (1–4, 0 = automatic), `align`, `icons` (`dot` | `letter` | `none`), `size` (`small` | `normal` | `large`), `color` (heading colour from a theme token), `headers`, `newTab`, `name`.
-- **Quick add:** the same dialog has *Add a link* (group, name, `https://` address); the link is added to the group at once. Other links are still edited as JSON in Settings.
+Groups of links, owned outright by each tile (since 0.7.0) — two Links tiles are fully independent, each with its own groups and links.
+- **In-page editor, no JSON:** *Configure…* has a list editor for this tile's groups, each with its own nested list editor for that group's links (name, address, optional colour) — add, remove and rename either, right there.
+- **Settings (`cfg`, in *Configure…*):** `groups` (this tile's own `{id, name, links: [{name, url, color}]}`, up to 20 groups of up to 40 links each), `layout` (`columns` | `list` | `chips`), `cols` (1–4, 0 = automatic), `align`, `icons` (`dot` | `letter` | `none`), `size` (`small` | `normal` | `large`), `color` (heading colour from a theme token), `headers`, `newTab`, `name`.
 - **Colours:** link dots use each link's own colour, or the theme palette when "Use theme colours for link dots" is on (default for new installs).
 - **Keyboard:** `Enter` goes inside; arrows or `h j k l` move to the nearest link in that direction; `Enter` opens it, `Ctrl+Enter` opens a new tab.
-- **Planned (next version): independent link sets per tile.** Right now every Links tile draws from the same shared pool of groups (`state.groups`) and just filters which ones it shows — editing a group's links from one tile also changes it everywhere else that group appears. The plan is for each Links tile to own its own links (its own groups, add/remove/reorder), so two Links tiles can be configured and managed fully independently of each other. Needs a data-model change (`state.groups` is currently global); existing boards must keep working after the migration.
+- **Upgrading from before 0.7.0:** a tile that followed a shared tab or a hand-picked set of groups copies that selection into its own `groups` the first time it renders after the update (one-time, additive) — nothing is lost, but from then on editing it no longer affects any other tile. The command bar's link search now looks at what is actually on your board (every Links tile's own groups) instead of the old shared pool.
 
 ### Outages ✅
 Whether the power is on right now, live second-by-second countdown to the next change, and today's and tomorrow's schedule (Kyiv time).
@@ -204,16 +204,25 @@ A picker with ready-made wallpapers. Postponed because it needs content VEGA is 
 ### More integrations 💡
 Ideas that follow the same pattern (token stored locally, optional host permission, one adapter per service): GitLab merge requests and pipelines, Linear issues, Todoist or Microsoft To Do lists, Notion database view, Slack or email unread counts (these need OAuth), Sentry issue counts, uptime/status pages.
 
-### RSS reader 📋
+### RSS reader 📋 (0.7.0)
 Latest items from feeds. **Config:** `feeds`, `limit`. **Permissions:** optional host permission per feed host.
 
-### Bookmarks 📋
+### Bookmarks 📋 (0.7.0)
 Browse or search bookmarks inside a tile. **Permissions:** optional `bookmarks` (already used by the command bar).
 
-### Recent history 📋
+### Daylight 📋 (0.7.0)
+Sunrise, sunset and day length for a place — a quiet companion to the outages widget (how much daylight is left to get things done without power).
+- **Data:** computed entirely offline from a standard solar-position formula (latitude, longitude, date) — no network request, no API, pure function like the clock widget.
+- **Location:** its own saved place (name + lat/lon), set the same way as the weather widget's city search (reuses the existing optional geocoding permission, no new one). Independent per tile — does not require a weather tile to exist.
+- **Shows:** sunrise and sunset time (12/24-hour, matching the clock setting), day length, and daylight remaining today; compact layouts drop down to just "sunset in 2h 14m".
+- **Config:** `name`, `lat`, `lon`, `format` (12/24-hour).
+- **Size:** default 3×2, min 2×2, max 6×4.
+- **Limits:** civil sunrise/sunset only (no twilight phases), no atmospheric refraction correction beyond the standard approximation — good enough for "how much daylight is left", not an almanac.
+
+### Recent history 💡
 Recently visited pages. **Permissions:** optional `history`.
 
-### Quick capture 📋
+### Quick capture 💡
 One-line inbox that appends to Tasks or to a Notes tile. **Config:** `target`.
 
 ### Ideas 💡
@@ -251,6 +260,12 @@ Clipboard shelf, habit streaks, world clocks, currency rates, system stats (not 
 - [x] Air-raid alerts: choice of status source (alerts.in.ua or kudyletyt.com) and a real boundary map
 - [x] Air-raid alerts: raion-level drill-down (kudyletyt.com), pinnable on the map or in Configure
 
+**0.7.0 (in progress)**
+- [x] Links: independent link sets per tile, with an in-page editor (no more JSON)
+- [ ] RSS reader
+- [ ] Bookmarks
+- [ ] Daylight (sunrise, sunset, day length — offline, from a saved location)
+
 **Later (unscheduled)**
 - [ ] GitHub panel (pull requests, reviews, issues, notifications, CI)
 - [ ] Calendar (ICS), which also covers Google Calendar events
@@ -259,15 +274,12 @@ Clipboard shelf, habit streaks, world clocks, currency rates, system stats (not 
 - [ ] Jira-style tasks (status, priority, labels, due date, sub-tasks, project keys)
 - [ ] Board widget (kanban view of tasks)
 - [ ] Jira sync for tasks (optional, after the Jira panel)
-- [ ] RSS reader
-- [ ] Bookmarks
-- [ ] Recent history
-- [ ] Quick capture
+- [ ] Recent history (idea, not committed to)
+- [ ] Quick capture (idea, not committed to)
 - [ ] More integrations (GitLab, Linear, Todoist, Notion, ...)
 - [ ] Ambient sounds: recorded loops
 - [ ] Radio and music player (internet radio, local songs)
 - [ ] Wallpaper presets (postponed)
-- [ ] In-page link editor, and independent link sets per tile (each Links tile owns its own groups instead of sharing one global pool)
 
 ---
 

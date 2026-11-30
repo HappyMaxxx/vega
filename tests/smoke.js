@@ -771,6 +771,16 @@ describe('app (jsdom)', () => {
     } finally { await a.close(); }
   });
 
+  test('command bar link search finds links on a workspace not opened this session yet, even in the old pre-0.7 tab-based format (not migrated — never rendered)', async () => {
+    const a = await boot(fixture());                            // active: 'chill' (ws[1]); ws[0] ('work') has 3 old-format Links tiles, never rendered
+    try {
+      a.key('Slash', { key: '/' });
+      const input = a.w.document.querySelector('.pi');
+      const rows = q => { input.value = q; input.dispatchEvent(new a.w.Event('input')); return [...a.w.document.querySelectorAll('.pr .plb')].map(e => e.textContent); };
+      assert.ok(rows('site 1.1').includes('site 1.1'), 'a link from the unrendered, unmigrated tile is still found');
+    } finally { await a.close(); }
+  });
+
   test('new workspace gets a short name, toast has no stray "null"', async () => {
     const a = await boot(null);
     try {
@@ -1140,9 +1150,31 @@ describe('widget helpers (pure)', () => {
   });
 
   test('links settings: defaults match the old look, bad values fall back, extra keys survive', () => {
-    const c = Wd.linksCfg({ tab: 'dev', layout: 'wow', cols: 99, icons: 'letter', color: 'purple', keep: 1 });
-    assert.deepEqual([c.layout, c.cols, c.icons, c.color, c.tab, c.keep, c.headers, c.newTab], ['columns', 4, 'letter', 'purple', 'dev', 1, true, false]);
+    const c = Wd.linksCfg({ layout: 'wow', cols: 99, icons: 'letter', color: 'purple', keep: 1 });
+    assert.deepEqual([c.layout, c.cols, c.icons, c.color, c.keep, c.headers, c.newTab], ['columns', 4, 'letter', 'purple', 1, true, false]);
     assert.equal(Wd.linksCfg({}).groups, undefined);
+  });
+
+  test('links: each tile owns its own groups (since 0.7.0) — a group needs a name or a link to survive, a link needs a name and an http(s) address', () => {
+    const c = Wd.linksCfg({
+      groups: [
+        { name: 'Dev', links: [{ name: 'GitHub', url: 'https://github.com/' }, { name: 'Bad', url: 'javascript:alert(1)' }, { name: '', url: 'https://x.example/' }, null] },
+        { name: '', links: [] },                                     // empty: dropped
+        { id: 'keep-me', name: 'Kept id', links: [{ name: 'A', url: 'https://a.example/', color: 'nope' }] },
+      ],
+    });
+    assert.equal(c.groups.length, 2, 'the empty group is dropped, the other two survive');
+    assert.equal(c.groups[0].name, 'Dev');
+    assert.equal(c.groups[0].links.length, 1, 'a javascript: url and a nameless link are both dropped');
+    assert.equal(c.groups[0].links[0].name, 'GitHub');
+    assert.equal(c.groups[1].id, 'keep-me', 'an existing id is kept, not regenerated');
+    assert.equal(c.groups[1].links[0].color, undefined, 'an invalid colour falls back to none, not stored as the bad value');
+    assert.ok(/^g[a-z0-9]+$/.test(Wd.newGroupId()));
+    assert.equal(Wd.linksCfg({ groups: [{ name: '', links: [] }] }).groups, undefined, 'a config that resolves to zero real groups reports none, not an empty array');
+    const many = Array.from({ length: 25 }, (_, i) => ({ name: 'g' + i, links: [{ name: 'l', url: 'https://e.example/' }] }));
+    assert.equal(Wd.linksCfg({ groups: many }).groups.length, Wd.LINKS_GROUPS_MAX);
+    const manyLinks = { name: 'Big', links: Array.from({ length: 60 }, (_, i) => ({ name: 'l' + i, url: 'https://e.example/' + i })) };
+    assert.equal(Wd.linksCfg({ groups: [manyLinks] }).groups[0].links.length, Wd.LINKS_PER_GROUP_MAX);
   });
 
   test('ambient settings: built-in and custom sounds are validated', () => {
@@ -1563,38 +1595,47 @@ describe('widgets in the app (jsdom)', () => {
     });
   });
 
-  test('links: layout, columns, markers, hidden headings, groups to show, new-tab links, and adding a link', async () => {
+  test('links: a pre-0.7 tab-based tile migrates into its own groups on first render; layout settings keep working and leave the groups alone', async () => {
     const a = await boot(withTiles({ type: 'links', cfg: { tab: 'dev' } }), quiet);
     try {
-      const t = tile(a, 'links'); const before = t.querySelectorAll('a.lk').length;
-      assert.equal(t.querySelector('.lg').dataset.layout, 'columns'); assert.ok(before > 0);
+      const t = tile(a, 'links');
+      assert.equal(t.querySelector('.lg').dataset.layout, 'columns');
+      assert.equal(t.querySelectorAll('.lgg').length, 4, 'migrated: code, docs, learn, extra2');
+      const before = a.saved().ws[3].items.find(i => i.id === 'n0').cfg;
+      assert.equal(before.tab, undefined, 'the old tab setting is gone once migrated'); assert.equal(before.groups.length, 4);
+      assert.ok(before.groups.every(g => typeof g.id === 'string' && g.id), 'each migrated group gets its own fresh id');
       menuConfigure(a, 'links');
       set(ctl(a, 'Layout'), 'chips'); set(ctl(a, 'Columns'), '3'); set(ctl(a, 'Link marker'), 'letter'); set(ctl(a, 'Heading colour'), 'blue');
-      a.w.document.querySelectorAll('.mbox input[type="checkbox"]').forEach(c => { if (!c.getAttribute('aria-label')) c.checked = true; });   // show headings off (last two plain boxes)
-      const first = a.w.document.querySelector('.lc-g input'); first.checked = true;
       saveBtn(a).click();
       const lg = tile(a, 'links').querySelector('.lg');
       assert.equal(lg.dataset.layout, 'chips'); assert.equal(lg.dataset.icons, 'letter'); assert.equal(lg.style.gridTemplateColumns, 'repeat(3, minmax(0, 1fr))');
       assert.equal(lg.style.getPropertyValue('--lgh'), 'var(--blue)'); assert.ok(lg.querySelector('i.lt'));
-      assert.equal(lg.querySelectorAll('.lgg').length, 1, 'only the chosen group is shown');
-      const c = a.saved().ws[3].items.find(i => i.id === 'n0').cfg;
-      assert.equal(c.tab, 'dev', 'the old tab setting is kept'); assert.equal(c.layout, 'chips'); assert.equal(c.groups.length, 1);
+      assert.equal(lg.querySelectorAll('.lgg').length, 4, 'changing the layout did not touch this tile\'s own groups');
+      const after = a.saved().ws[3].items.find(i => i.id === 'n0').cfg;
+      assert.equal(after.layout, 'chips'); assert.deepEqual(after.groups.map(g => g.name), before.groups.map(g => g.name));
     } finally { await a.close(); }
   });
 
-  test('links: quick add puts a new link into the chosen group; bad input is refused', async () => {
-    const a = await boot(withTiles({ type: 'links' }), quiet);
+  test('links: the in-page editor adds a group and a link for one tile only — a second, independent tile is never touched', async () => {
+    const a = await boot(withTiles({ type: 'links', cfg: { tab: 'other' } }, { type: 'links', cfg: { tab: 'myself' } }), quiet);
     try {
-      const count = () => a.saved().groups[0].links.length;
-      const n0 = count();
-      menuConfigure(a, 'links');
-      set(ctl(a, 'Name'), 'Example'); set(ctl(a, 'Address (https://…)'), 'javascript:alert(1)');
-      [...a.w.document.querySelectorAll('.mbox .btn')].find(b => b.textContent === 'Add').click();
-      assert.equal(count(), n0, 'a non-http address is refused');
-      set(ctl(a, 'Address (https://…)'), 'https://example.com/');
-      [...a.w.document.querySelectorAll('.mbox .btn')].find(b => b.textContent === 'Add').click();
-      assert.equal(count(), n0 + 1);
-      assert.ok([...tile(a, 'links').querySelectorAll('a.lk')].some(x => x.textContent === 'Example' && x.getAttribute('href') === 'https://example.com/'));
+      menuConfigure(a, 'links');                               // opens Configure for the focused tile (n0: migrated from "other" — tools, design)
+      const outerAdd = () => [...a.w.document.querySelectorAll('.lkg-groups button.btn')].find(b => !b.closest('.lkg-ed') && b.textContent.trim() === '+ Add');
+      outerAdd().click();
+      const newRow = [...a.w.document.querySelectorAll('.lkg-ed')].at(-1);
+      newRow.querySelector('.fi').value = 'Extra';
+      newRow.querySelector('button.btn').click();               // the group has no links yet: this is its own "+ Add" for links
+      const fis = newRow.querySelectorAll('.fi');
+      fis[1].value = 'Test'; fis[2].value = 'https://test.example/';
+      saveBtn(a).click();
+      const n0 = a.saved().ws[3].items.find(i => i.id === 'n0').cfg;
+      assert.equal(n0.groups.length, 3, 'tools, design, and the new Extra group');
+      const extra = n0.groups.find(g => g.name === 'Extra');
+      assert.ok(extra); assert.equal(extra.links[0].name, 'Test'); assert.equal(extra.links[0].url, 'https://test.example/');
+      assert.ok([...tile(a, 'links').querySelectorAll('a.lk')].some(x => x.textContent === 'Test'));
+      const n1 = a.saved().ws[3].items.find(i => i.id === 'n1').cfg;
+      assert.equal(n1.groups.length, 3, 'the second tile (migrated from "myself": mail, files, social) is untouched');
+      assert.equal(n1.groups.some(g => g.name === 'Extra'), false);
     } finally { await a.close(); }
   });
 
