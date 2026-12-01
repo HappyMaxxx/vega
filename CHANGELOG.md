@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2
+
+### Fixed
+- **RSS reader: a wider range of HTML entities now decodes properly.** A leading-zero numeric reference (`&#039;`) and hex references (`&#x27;`) are now handled, not just the bare decimal form; emoji and other characters outside the basic plane decode correctly; and common typographic entities (curly quotes, dashes, ellipsis, `&nbsp;`, …) are recognised. Previously these showed up literally in headlines (e.g. `February&#039;s …`) instead of as the actual character.
+
 ## 0.7.1
 
 ### Fixed

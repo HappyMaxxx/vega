@@ -660,11 +660,26 @@ function bookmarksCfg(c) {
 
 /* ───────────── RSS / Atom: a minimal regex-based parser (no DOM, so it stays test- and Node-friendly) ───────────── */
 const RSS_FEEDS_MAX = 15;
+// A handful of named entities feeds commonly use beyond the bare XML five (curly quotes, dashes, nbsp, …) — not the
+// full HTML5 table, just the ones that actually turn up in real titles/descriptions.
+const FEED_NAMED_ENTITIES = {
+  apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…',
+  lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”',
+  lsaquo: '‹', rsaquo: '›', laquo: '«', raquo: '»',
+  trade: '™', copy: '©', reg: '®', deg: '°', bull: '•',
+  euro: '€', pound: '£', cent: '¢',
+};
+const feedCodePoint = n => Number.isInteger(n) && n >= 0 && n <= 0x10FFFF ? String.fromCodePoint(n) : '';
 function decodeFeedText(s) {
   return str(s, 2000)
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"')
+    // Numeric references (decimal, incl. a leading-zero &#039; form some feeds use, and hex &#x...;) cover emoji too.
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => feedCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => feedCodePoint(+d))
+    .replace(/&([a-z]+);/gi, (m, name) => FEED_NAMED_ENTITIES[name.toLowerCase()] || m)
+    .replace(/&amp;/gi, '&')
     .replace(/\s+/g, ' ').trim();
 }
 function feedTag(block, name) {

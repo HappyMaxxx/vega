@@ -138,17 +138,25 @@ See `CONTRIBUTING.md` → Releases for the authoritative steps. Key points:
 groups independently (in-page editor, no JSON), plus three new widgets —
 Daylight, Bookmarks, RSS reader.
 
-0.7.1 is a bug-fix pass on the air-raid alerts widget's kudyletyt.com
-source: an oblast no longer gets stuck reading "partial" once every one
-of its raions is independently red; raion-level detail is drawn for
-every oblast, not just a pinned one, and the oblast's own shape no
-longer carries a generic "partial" wash; oblast/raion borders stay
-visible even between same-status neighbours, with a pinned one's own
-highlighted border always on top; the arrival-estimate wording
-distinguishes an oblast already under alert ("Target may arrive…") from
-one that is still quiet ("Possible alert…"); "Dim the rest of the map"
-no longer fades an oblast that actually has an active status. No new
-permissions, no data-model changes. `vega-0.7.1.zip` is built.
+0.7.1 shipped (commit `f497588`): a bug-fix pass on the air-raid alerts
+widget's kudyletyt.com source — an oblast no longer gets stuck reading
+"partial" once every one of its raions is independently red; raion-level
+detail is drawn for every oblast, not just a pinned one, and the
+oblast's own shape no longer carries a generic "partial" wash;
+oblast/raion borders stay visible even between same-status neighbours,
+with a pinned one's own highlighted border always on top; the
+arrival-estimate wording distinguishes an oblast already under alert
+("Target may arrive…") from one that is still quiet ("Possible
+alert…"); "Dim the rest of the map" no longer fades an oblast that
+actually has an active status.
+
+0.7.2 is a follow-up bug fix, not yet committed: the RSS reader's entity
+decoder (`decodeFeedText` in `widgets.js`) only handled the bare `&#39;`
+form plus a handful of named entities, so e.g. `&#039;` (leading zero)
+showed up literally in headlines. It now decodes any numeric reference
+(decimal or hex, including emoji outside the basic plane) and a wider
+set of common named entities. No new permissions, no data-model changes.
+`vega-0.7.2.zip` is built.
 
 Next up, per `docs/WIDGETS.md`'s Planned section / Checklist (unscheduled,
 pick based on what the user asks for next): more outage sources, GitHub

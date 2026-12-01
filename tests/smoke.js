@@ -1304,6 +1304,18 @@ describe('widget helpers (pure)', () => {
     assert.equal(Wd.feedTitle(xml), 'Example & Co');
   });
 
+  test('RSS: decodes numeric (incl. leading-zero and hex) and common named entities, leaves unknown ones alone', () => {
+    const xml = `<rss><channel><title>t</title>
+      <item><title>February&#039;s feed</title><link>https://example.com/a</link></item>
+      <item><title>Caf&#xe9; &rsquo;quoted&lsquo; &mdash; &unknownentity;</title><link>https://example.com/b</link></item>
+      <item><title>Launch &#128640;</title><link>https://example.com/c</link></item>
+      </channel></rss>`;
+    const items = Wd.parseFeed(xml);
+    assert.equal(items[0].title, "February's feed", 'a leading-zero decimal reference (&#039;) decodes like &#39;');
+    assert.equal(items[1].title, 'Café ’quoted‘ — &unknownentity;', 'hex and common named entities decode; an unrecognised named entity is left as-is');
+    assert.equal(items[2].title, 'Launch \u{1F680}', 'a numeric reference outside the BMP decodes to the real emoji');
+  });
+
   test('RSS: parses an Atom feed, preferring the alternate link over other rel values', () => {
     const xml = `<feed><title>An Atom feed</title>
       <entry><title>First</title><link rel="self" href="https://example.com/self/1"/><link rel="alternate" href="https://example.com/1"/><published>2025-12-01T10:00:00Z</published></entry>
