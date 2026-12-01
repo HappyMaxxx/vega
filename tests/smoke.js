@@ -1940,6 +1940,37 @@ describe('widgets in the app (jsdom)', () => {
     } finally { await a.close(); }
   });
 
+  test('links: a brand-new tile (born owning an empty group list) stays empty — the old shared pool is not migrated into it', async () => {
+    const a = await boot(withTiles({ type: 'links', cfg: { groups: [] } }), quiet);
+    try {
+      assert.equal(tile(a, 'links').querySelectorAll('.lgg').length, 0, 'nothing pulled in from state.groups');
+      const cfg = a.saved().ws[3].items.find(i => i.id === 'n0').cfg;
+      assert.deepEqual(cfg.groups, [], 'migrateLinksCfg treats an already-owned (even if empty) group list as already migrated');
+    } finally { await a.close(); }
+  });
+
+  test('links: Configure can import a group (with its links) from another links tile, once — the source tile keeps its own copy', async () => {
+    const a = await boot(withTiles(
+      { type: 'links', cfg: { groups: [] } },
+      { type: 'links', cfg: { groups: [{ id: 'g1', name: 'Social', links: [{ name: 'Test', url: 'https://test.example/' }] }] } },
+    ), quiet);
+    try {
+      menuConfigure(a, 'links');                                 // n0: empty; n1 (not configured) has "Social"
+      const sel = ctl(a, S.lc.importGroup);
+      assert.ok(sel, 'offered since another tile has a group this one lacks');
+      assert.equal(sel.querySelectorAll('option').length, 1);
+      [...a.w.document.querySelectorAll('.mbox button.btn')].find(b => b.textContent.trim() === S.lc.importBtn).click();
+      assert.equal(ctl(a, S.lc.importGroup), null, 'the control disappears once its one candidate is used up');
+      saveBtn(a).click();
+      const n0 = a.saved().ws[3].items.find(i => i.id === 'n0').cfg;
+      assert.equal(n0.groups.length, 1); assert.equal(n0.groups[0].name, 'Social');
+      assert.equal(n0.groups[0].links[0].url, 'https://test.example/');
+      assert.notEqual(n0.groups[0].id, 'g1', 'the import gets its own fresh id, not the source tile\'s');
+      const n1 = a.saved().ws[3].items.find(i => i.id === 'n1').cfg;
+      assert.equal(n1.groups.length, 1); assert.equal(n1.groups[0].id, 'g1', 'the source tile is never touched');
+    } finally { await a.close(); }
+  });
+
   test('links: the in-page editor adds a group and a link for one tile only — a second, independent tile is never touched', async () => {
     const a = await boot(withTiles({ type: 'links', cfg: { tab: 'other' } }, { type: 'links', cfg: { tab: 'myself' } }), quiet);
     try {

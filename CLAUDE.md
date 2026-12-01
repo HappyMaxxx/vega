@@ -150,13 +150,23 @@ arrival-estimate wording distinguishes an oblast already under alert
 alert…"); "Dim the rest of the map" no longer fades an oblast that
 actually has an active status.
 
-0.7.2 is a follow-up bug fix, not yet committed: the RSS reader's entity
-decoder (`decodeFeedText` in `widgets.js`) only handled the bare `&#39;`
-form plus a handful of named entities, so e.g. `&#039;` (leading zero)
-showed up literally in headlines. It now decodes any numeric reference
-(decimal or hex, including emoji outside the basic plane) and a wider
-set of common named entities. No new permissions, no data-model changes.
-`vega-0.7.2.zip` is built.
+0.7.2 shipped (commit `25464bd`): the RSS reader's entity decoder
+(`decodeFeedText` in `widgets.js`) only handled the bare `&#39;` form
+plus a handful of named entities, so e.g. `&#039;` (leading zero) showed
+up literally in headlines. It now decodes any numeric reference (decimal
+or hex, including emoji outside the basic plane) and a wider set of
+common named entities.
+
+0.7.3 is not yet committed: a brand-new Links tile (`addTile` in
+`app.js`) used to come in pre-filled with every group from every other
+tile, because the one-time pre-0.7 migration could not tell "genuinely
+unmigrated" apart from "just created today" — both start with no
+`cfg.groups` at all. A new Links tile is now born already owning an
+empty group list, so the migration correctly leaves it alone and it
+opens blank. Also added: Configure's "Import a group from another tile"
+picker, to copy a group (with its links) in from any other Links tile
+instead of retyping it by hand. No new permissions, no data-model
+changes. `vega-0.7.3.zip` is built.
 
 Next up, per `docs/WIDGETS.md`'s Planned section / Checklist (unscheduled,
 pick based on what the user asks for next): more outage sources, GitHub

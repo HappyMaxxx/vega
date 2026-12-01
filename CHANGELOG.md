@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.3
+
+### Added
+- **Links: import a group from another tile.** *Configure…* now offers a picker listing every group on any other Links tile (any workspace) that this tile does not already have — pick one to copy it in, links included, instead of retyping everything by hand. The source tile's own copy is never touched.
+
+### Fixed
+- **Links: a brand-new tile no longer comes in pre-filled with every group from every other tile.** The one-time migration that copies a pre-0.7 tile's old shared selection into its own groups could not tell a genuinely-unmigrated pre-0.7 tile apart from a tile you just added today — both start with no `groups` at all — so it ran on the new tile too and copied in the entire old shared pool. A new Links tile now starts out already "owning" an empty group list, so it opens blank, as it always should have.
+
 ## 0.7.2
 
 ### Fixed

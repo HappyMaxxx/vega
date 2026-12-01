@@ -280,7 +280,11 @@ function renderAll() {
 function addTile(type) {
   const mod = MODULES[type], [w, hh] = mod.def, its = ws().items;
   const pos = firstFree(its, w, hh);
-  const it = { id: uid(), type, x: pos.x, y: pos.y, w, h: hh, cfg: {} };
+  // A links tile is born already "owning" an empty group list, so migrateLinksCfg (which only has an undefined
+  // cfg.groups to go on) never mistakes a brand-new tile for a pre-0.7 one still waiting for its one-time copy
+  // from the old shared pool — without this it silently filled up with every group from every other tile.
+  const cfg = type === 'links' ? { groups: [] } : {};
+  const it = { id: uid(), type, x: pos.x, y: pos.y, w, h: hh, cfg };
   its.push(it);
   save(); renderAll(); setFocus(it.id);
 }
@@ -569,14 +573,15 @@ function listEditor(items, makeRow, blank, max) {
   const addBtn = h('button', { class: 'btn', type: 'button', onclick: () => add(blank(), true) }, '+ ' + S.cf.add);
   const sync = () => { addBtn.disabled = rows.length >= max; };
   const add = (item, focus) => {
-    if (rows.length >= max) return;
+    if (rows.length >= max) return false;
     const r = makeRow(item);
     const wrap = h('div', { class: 'led-r' }, r.el, h('button', { class: 'btn', type: 'button', title: S.cf.remove, 'aria-label': S.cf.remove, onclick: () => { rows.splice(rows.findIndex(x => x.r === r), 1); wrap.remove(); sync(); } }, '×'));
     rows.push({ r, wrap }); box.append(wrap); sync();
     if (focus && r.focus) r.focus();
+    return true;
   };
   items.forEach(i => add(i));
-  return { el: h('div', { class: 'led-w' }, box, addBtn), read: () => rows.map(x => x.r.read()) };
+  return { el: h('div', { class: 'led-w' }, box, addBtn), read: () => rows.map(x => x.r.read()), add };
 }
 
 /* ═════════════ modules ═════════════ */
@@ -867,7 +872,33 @@ MODULES.links.render = (body, ctx) => {
         focus: () => gname.focus(),
       };
     }, () => ({ id: W.newGroupId(), name: '', links: [] }), W.LINKS_GROUPS_MAX);
-    cfgModal(MODULES.links.title, [fld(S.cf.name, name), h('h3', { text: S.lc.groups }), h('div', { class: 'lkg-groups' }, groupsEd.el),
+    // Copy a group (with its links) in from another links tile, anywhere in any workspace — handy for a second
+    // tile that wants one of the same groups without retyping every link by hand. Only groups this tile does not
+    // already have (matched by name) are offered, and each one is removed from the list once imported so it
+    // cannot be added twice by accident; the list itself is a snapshot taken when Configure opened, same as
+    // every other field here, so it does not chase edits you make to other tiles while this modal is open.
+    const existingGroupNames = new Set((x.groups || []).map(g => g.name));
+    const importCandidates = [];
+    state.ws.forEach((w, wi) => {
+      w.items.forEach(t => {
+        if (t.type !== 'links' || t.id === it.id) return;
+        for (const g of W.linksCfg(t.cfg).groups || []) {
+          if (existingGroupNames.has(g.name)) continue;
+          const tileLabel = (t.cfg && t.cfg.name) || S.mod.links;
+          const label = (wi === state.active ? '' : (w.name || String(wi + 1)) + ' · ') + tileLabel + ' — ' + g.name;
+          importCandidates.push({ label, group: g });
+        }
+      });
+    });
+    const importSel = importCandidates.length ? mkSel(S.lc.importGroup, importCandidates.map((c, i) => [i, c.label]), 0) : null;
+    const importRow = importCandidates.length ? h('div', { class: 'fr' }, h('span', { text: S.lc.importGroup }), h('div', { class: 'row ctl' }, importSel,
+      h('button', { class: 'btn', type: 'button', onclick: () => {
+        const c = importCandidates[+importSel.value]; if (!c) return;
+        if (!groupsEd.add({ id: W.newGroupId(), name: c.group.name, links: c.group.links.map(l => ({ ...l })) }, true)) return;
+        importSel.querySelector(`option[value="${importSel.value}"]`).remove();
+        if (!importSel.options.length) importRow.remove();
+      } }, S.lc.importBtn))) : null;
+    cfgModal(MODULES.links.title, [fld(S.cf.name, name), h('h3', { text: S.lc.groups }), h('div', { class: 'lkg-groups' }, groupsEd.el), importRow,
       h('h3', { text: S.lc.layout }), fld(S.lc.layout, layout), fld(S.lc.cols, cols), fld(S.cf.horizontal, align), fld(S.lc.icons, icons), fld(S.lc.size, size), fld(S.lc.color, color),
       chkRow(S.lc.headers, headers), chkRow(S.lc.newTab, newTab)], () => {
       applyCfg(it, ctx, { name: name.value.trim(), groups: groupsEd.read(), layout: layout.value, cols: +cols.value || undefined, align: align.value, icons: icons.value, size: size.value, color: color.value, headers: headers.checked, newTab: newTab.checked });

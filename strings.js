@@ -287,6 +287,7 @@ const S = {
     size: 'Text size', sizes: { small: 'Small', normal: 'Normal', large: 'Large' }, color: 'Heading colour', colorAuto: 'Theme default',
     colors: { accent: 'Accent', green: 'Green', aqua: 'Aqua', blue: 'Blue', purple: 'Purple', yellow: 'Yellow', hot: 'Highlight', red: 'Red' },
     headers: 'Show group names', newTab: 'Open links in a new tab', linkName: 'Name', linkUrl: 'Address (https://…)',
+    importGroup: 'Import a group from another tile', importBtn: 'Import',
   },
   // air-raid alerts (Ukraine)
   al: {
