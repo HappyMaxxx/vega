@@ -587,6 +587,119 @@ function alertsCfg(c) {
   };
 }
 
+/* ───────────── daylight: sunrise, sunset, day length — computed offline, no network ───────────── */
+// NOAA's standard solar-position approximation. 90.833° already bakes in atmospheric refraction and
+// the sun's apparent radius, i.e. the usual definition of "sunrise"/"sunset", not civil twilight.
+function sunTimes(lat, lon, date) {
+  date = date instanceof Date ? date : new Date();
+  const y = date.getFullYear(), m = date.getMonth(), d = date.getDate();
+  const dayMs = Date.UTC(y, m, d);
+  const doy = Math.round((dayMs - Date.UTC(y, 0, 1)) / 864e5) + 1;
+  const gamma = (2 * Math.PI / 365) * (doy - 1 + 0.5);
+  const eqtime = 229.18 * (0.000075 + 0.001868 * Math.cos(gamma) - 0.032077 * Math.sin(gamma) - 0.014615 * Math.cos(2 * gamma) - 0.040849 * Math.sin(2 * gamma));
+  const decl = 0.006918 - 0.399912 * Math.cos(gamma) + 0.070257 * Math.sin(gamma) - 0.006758 * Math.cos(2 * gamma) + 0.000907 * Math.sin(2 * gamma) - 0.002697 * Math.cos(3 * gamma) + 0.00148 * Math.sin(3 * gamma);
+  const latRad = lat * Math.PI / 180;
+  const cosH = (Math.cos(90.833 * Math.PI / 180) / (Math.cos(latRad) * Math.cos(decl))) - Math.tan(latRad) * Math.tan(decl);
+  if (cosH <= -1) return { sunrise: null, sunset: null, dayLenMin: 1440, polarDay: true, polarNight: false };
+  if (cosH >= 1) return { sunrise: null, sunset: null, dayLenMin: 0, polarDay: false, polarNight: true };
+  const ha = Math.acos(cosH) * 180 / Math.PI;
+  const solarNoon = 720 - 4 * lon - eqtime;
+  return {
+    sunrise: new Date(dayMs + (solarNoon - 4 * ha) * 60000),
+    sunset: new Date(dayMs + (solarNoon + 4 * ha) * 60000),
+    dayLenMin: 8 * ha, polarDay: false, polarNight: false,
+  };
+}
+
+const minutesText = min => { min = Math.max(0, Math.round(min)); const h = Math.floor(min / 60), m = min % 60; return h ? `${h}h ${m}m` : `${m}m`; };
+
+function daylightCfg(c) {
+  c = isObj(c) ? c : {};
+  const latN = c.lat == null ? NaN : +c.lat, lonN = c.lon == null ? NaN : +c.lon;
+  const hasLoc = Number.isFinite(latN) && Math.abs(latN) <= 90 && Number.isFinite(lonN) && Math.abs(lonN) <= 180;
+  return { name: str(c.name, 40), place: str(c.place, 60), lat: hasLoc ? latN : null, lon: hasLoc ? lonN : null, hour12: !!c.hour12 };
+}
+
+/* ───────────── bookmarks: a flat, searchable view of the browser's bookmark tree ───────────── */
+function flattenBookmarks(nodes) {
+  const out = [];
+  const walk = n => {
+    if (!n) return;
+    if (n.url) out.push({ title: n.title || n.url, url: n.url, dateAdded: Number.isFinite(n.dateAdded) ? n.dateAdded : 0 });
+    if (Array.isArray(n.children)) n.children.forEach(walk);
+  };
+  (Array.isArray(nodes) ? nodes : []).forEach(walk);
+  return out;
+}
+
+// No query: the most recently added bookmarks first. A query: substring match on title or address, in tree order.
+function searchBookmarks(list, query, limit) {
+  const q = str(query, 100).toLowerCase();
+  const cap = Number.isFinite(limit) && limit > 0 ? Math.min(limit, 100) : 20;
+  let rows = Array.isArray(list) ? list : [];
+  rows = q ? rows.filter(b => b.title.toLowerCase().includes(q) || b.url.toLowerCase().includes(q)) : [...rows].sort((a, b) => b.dateAdded - a.dateAdded);
+  return rows.slice(0, cap);
+}
+
+function bookmarksCfg(c) {
+  c = isObj(c) ? c : {};
+  return { name: str(c.name, 40), limit: int(c.limit, 20, 1, 100), newTab: !!c.newTab };
+}
+
+/* ───────────── RSS / Atom: a minimal regex-based parser (no DOM, so it stays test- and Node-friendly) ───────────── */
+const RSS_FEEDS_MAX = 15;
+function decodeFeedText(s) {
+  return str(s, 2000)
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&amp;/gi, '&')
+    .replace(/\s+/g, ' ').trim();
+}
+function feedTag(block, name) {
+  const m = block.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, 'i'));
+  return m ? decodeFeedText(m[1]) : '';
+}
+// Atom entries can carry several <link>s (self, alternate, ...); prefer rel="alternate", else the first with an href.
+function atomLink(block) {
+  const links = [...block.matchAll(/<link\b([^>]*?)\/?>/gi)].map(m => ({
+    href: (m[1].match(/href="([^"]*)"/i) || m[1].match(/href='([^']*)'/i) || [])[1] || '',
+    rel: (m[1].match(/rel="([^"]*)"/i) || [])[1] || '',
+  }));
+  const pick = links.find(l => l.href && l.rel === 'alternate') || links.find(l => l.href && !l.rel) || links.find(l => l.href);
+  return pick ? pick.href : '';
+}
+// RSS 2.0 <item> or Atom <entry>; items without a usable link are dropped.
+function parseFeed(xml) {
+  xml = typeof xml === 'string' ? xml : '';
+  const atom = /<entry[\s>]/i.test(xml) && !/<item[\s>]/i.test(xml);
+  const blocks = xml.match(atom ? /<entry\b[\s\S]*?<\/entry>/gi : /<item\b[\s\S]*?<\/item>/gi) || [];
+  return blocks.map(b => {
+    const title = feedTag(b, 'title');
+    const link = atom ? atomLink(b) : (feedTag(b, 'link') || feedTag(b, 'guid'));
+    const dateStr = feedTag(b, 'pubDate') || feedTag(b, 'published') || feedTag(b, 'updated') || feedTag(b, 'dc:date');
+    const ts = dateStr ? Date.parse(dateStr) : NaN;
+    return { title: title || link, link, date: Number.isFinite(ts) ? ts : 0 };
+  }).filter(it => /^https?:\/\//i.test(it.link));
+}
+// The feed's own <title> (RSS <channel><title> or Atom <feed><title>), used as a fallback label when a feed has no name.
+function feedTitle(xml) {
+  xml = typeof xml === 'string' ? xml : '';
+  const m = xml.match(/<title(?:\s[^>]*)?>([\s\S]*?)<\/title>/i);
+  return m ? decodeFeedText(m[1]) : '';
+}
+// Newest first, capped. Entries already carry their own `source` label (set by the caller, one per feed).
+function mergeFeedItems(items, limit) {
+  const cap = Number.isFinite(limit) && limit > 0 ? Math.min(limit, 200) : 30;
+  return (Array.isArray(items) ? items.slice() : []).sort((a, b) => b.date - a.date).slice(0, cap);
+}
+function rssCfg(c) {
+  c = isObj(c) ? c : {};
+  const feeds = Array.isArray(c.feeds)
+    ? c.feeds.map(f => isObj(f) ? { id: str(f.id, 40), name: str(f.name, 60), url: str(f.url, 500) } : null).filter(f => f && /^https?:\/\//i.test(f.url)).slice(0, RSS_FEEDS_MAX)
+    : [];
+  return { name: str(c.name, 40), feeds, limit: int(c.limit, 30, 1, 100) };
+}
+
 const out = {
   CLOCK_STYLES, ALIGN_H, ALIGN_V, DATE_FORMATS, WEIGHTS, clockCfg, clockParts, timeWords, bcd, analogAngles, dateText,
   COMMON_ZONES, validZone, zoneLabel, worldCfg, zoneNow, diffText, DEFAULT_ZONES,
@@ -599,6 +712,9 @@ const out = {
   ALERTS_SPACE, GEO_PATHS: GEO.PATHS, GEO_RAION_PATHS: GEO.RAION_PATHS, GEO_RAION_BBOX: GEO.RAION_BBOX, RAION_NAMES: GEO.RAION_NAMES,
   projectOblasts, projectPoint, fitBounds, raionsInOblast, bearingDeg, bearingGap, alertsCfg,
   TRACKS_ENDPOINT, TRACK_TYPES, TRACK_SPEEDS, TRACK_CONE_DEG, parseTracks, estimateFromTrack,
+  sunTimes, minutesText, daylightCfg,
+  flattenBookmarks, searchBookmarks, bookmarksCfg,
+  RSS_FEEDS_MAX, parseFeed, feedTitle, mergeFeedItems, rssCfg,
 };
 (g.VEGA = g.VEGA || {}).w = out;
 if (typeof module !== 'undefined' && module.exports) module.exports = out;

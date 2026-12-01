@@ -1221,6 +1221,129 @@ describe('widget helpers (pure)', () => {
     e.destroy(); assert.ok(log.includes('close')); assert.ok(els.every(x => x.src === ''));
     const quiet = Wd.createAmbient(undefined, () => new El()); quiet.setLevels({ rain: 1 }); await quiet.play(); assert.equal(quiet.playing, true, 'streams still play without Web Audio');
   });
+
+  test('daylight: sunrise/sunset/day length match known astronomy, polar day/night are flagged, settings validate', () => {
+    const utcMinOfDay = d => d.getUTCHours() * 60 + d.getUTCMinutes() + d.getUTCSeconds() / 60;
+    // Equinox at the equator: day length is a touch over 12h everywhere (standard refraction correction), regardless of longitude.
+    const eq = Wd.sunTimes(0, 0, new Date(2026, 2, 20));
+    assert.equal(eq.polarDay, false); assert.equal(eq.polarNight, false);
+    assert.ok(Math.abs(eq.dayLenMin - 726.7) < 1, 'equinox day length at the equator is about 12h7m');
+    assert.ok(Math.abs(utcMinOfDay(eq.sunrise) - 364.7) < 1); assert.ok(Math.abs(utcMinOfDay(eq.sunset) - 1091.3) < 1);
+    // Kyiv, summer solstice: a long day, around 16h25m, sunrise well before 04:00 local (UTC+2).
+    const kyiv = Wd.sunTimes(50.45, 30.52, new Date(2026, 5, 21));
+    assert.ok(kyiv.dayLenMin > 950 && kyiv.dayLenMin < 1020, 'a mid-June day in Kyiv runs about 16-17 hours');
+    assert.ok(utcMinOfDay(kyiv.sunrise) < 180, 'sunrise is well before 05:00 local (UTC+2)');
+    // Polar day and polar night: no sunrise/sunset object, just the flag.
+    const pDay = Wd.sunTimes(78, 0, new Date(2026, 5, 21));
+    assert.equal(pDay.polarDay, true); assert.equal(pDay.sunrise, null); assert.equal(pDay.dayLenMin, 1440);
+    const pNight = Wd.sunTimes(78, 0, new Date(2026, 11, 21));
+    assert.equal(pNight.polarNight, true); assert.equal(pNight.sunset, null); assert.equal(pNight.dayLenMin, 0);
+    // Settings: a location needs both a valid latitude and longitude, or neither is kept.
+    assert.deepEqual(Wd.daylightCfg(undefined), { name: '', place: '', lat: null, lon: null, hour12: false });
+    const c = Wd.daylightCfg({ name: ' Home ', place: 'Kyiv', lat: 50.45, lon: 30.52, hour12: 1 });
+    assert.deepEqual(c, { name: 'Home', place: 'Kyiv', lat: 50.45, lon: 30.52, hour12: true });
+    assert.deepEqual(Wd.daylightCfg({ lat: 999, lon: 30.52 }), { name: '', place: '', lat: null, lon: null, hour12: false }, 'an out-of-range latitude drops the whole location, not just that field');
+    assert.equal(Wd.daylightCfg({ lat: 50.45 }).lat, null, 'a latitude without a matching longitude is not a location');
+    assert.deepEqual(Wd.daylightCfg({ lat: null, lon: null }), { name: '', place: '', lat: null, lon: null, hour12: false }, 'an explicit null (as a saved tile with no location ever picked would store) is not coerced to 0,0');
+  });
+
+  test('minutesText: compact "Xh Ym" / "Ym" formatting', () => {
+    assert.equal(Wd.minutesText(0), '0m'); assert.equal(Wd.minutesText(5), '5m'); assert.equal(Wd.minutesText(65), '1h 5m');
+    assert.equal(Wd.minutesText(120), '2h 0m'); assert.equal(Wd.minutesText(-5), '0m', 'never negative');
+  });
+
+  test('bookmarks: the tree is flattened to leaves only, folders are skipped, dateAdded survives', () => {
+    const tree = [{ id: '0', children: [
+      { id: '1', title: 'Bookmarks bar', children: [
+        { id: '2', title: 'GitHub', url: 'https://github.com/', dateAdded: 100 },
+        { id: '3', title: 'Empty folder', children: [] },
+        { id: '4', title: 'Nested', children: [{ id: '5', title: 'MDN', url: 'https://developer.mozilla.org/', dateAdded: 300 }] },
+      ] },
+      { id: '6', url: 'https://no-title.example/' },             // a bookmark with no title falls back to its url
+      null,
+    ] }];
+    const flat = Wd.flattenBookmarks(tree);
+    assert.deepEqual(flat.map(b => b.title), ['GitHub', 'MDN', 'https://no-title.example/']);
+    assert.equal(flat[0].dateAdded, 100); assert.equal(flat[2].dateAdded, 0, 'a missing dateAdded defaults to 0, not NaN or undefined');
+    assert.equal(Wd.flattenBookmarks(null).length, 0); assert.equal(Wd.flattenBookmarks('nope').length, 0);
+  });
+
+  test('bookmarks: no query sorts newest-added first; a query matches title or address and ignores case', () => {
+    const list = [
+      { title: 'Old one', url: 'https://old.example/', dateAdded: 100 },
+      { title: 'New one', url: 'https://new.example/', dateAdded: 300 },
+      { title: 'Middle', url: 'https://mid.example/path', dateAdded: 200 },
+    ];
+    assert.deepEqual(Wd.searchBookmarks(list, '', 10).map(b => b.title), ['New one', 'Middle', 'Old one']);
+    assert.deepEqual(Wd.searchBookmarks(list, 'OLD', 10).map(b => b.title), ['Old one'], 'matches the title, case-insensitively');
+    assert.deepEqual(Wd.searchBookmarks(list, 'mid.example', 10).map(b => b.title), ['Middle'], 'also matches the address');
+    assert.equal(Wd.searchBookmarks(list, 'nothing matches this', 10).length, 0);
+    assert.equal(Wd.searchBookmarks(list, '', 2).length, 2, 'the limit is respected');
+    assert.equal(Wd.searchBookmarks(list, '', 0).length, 3, 'a non-positive limit falls back to the default cap (20), not zero results');
+  });
+
+  test('bookmarks settings: defaults, limit is clamped, extra keys do not leak in', () => {
+    assert.deepEqual(Wd.bookmarksCfg(undefined), { name: '', limit: 20, newTab: false });
+    assert.deepEqual(Wd.bookmarksCfg({ name: ' Reading ', limit: 999, newTab: 1 }), { name: 'Reading', limit: 100, newTab: true });
+    assert.equal(Wd.bookmarksCfg({ limit: 0 }).limit, 1, 'a limit below the minimum is clamped up to it, not left at zero');
+    assert.equal(Wd.bookmarksCfg({}).limit, 20, 'a missing limit falls back to the default');
+  });
+
+  test('RSS: parses an RSS 2.0 feed, decodes CDATA and entities, drops items with no usable link', () => {
+    const xml = `<?xml version="1.0"?><rss><channel><title>Example &amp; Co</title>
+      <item><title><![CDATA[Hello <b>World</b>]]></title><link>https://example.com/a</link><pubDate>Mon, 01 Dec 2025 10:00:00 GMT</pubDate></item>
+      <item><title>Plain &amp; simple</title><link>https://example.com/b</link><pubDate>Tue, 02 Dec 2025 10:00:00 GMT</pubDate></item>
+      <item><title>No link here</title></item>
+      </channel></rss>`;
+    const items = Wd.parseFeed(xml);
+    assert.equal(items.length, 2, 'the linkless item is dropped');
+    assert.equal(items[0].title, 'Hello World', 'CDATA is unwrapped and inner tags are stripped');
+    assert.equal(items[1].title, 'Plain & simple', 'entities are decoded');
+    assert.equal(items[0].link, 'https://example.com/a');
+    assert.equal(items[0].date, Date.parse('Mon, 01 Dec 2025 10:00:00 GMT'));
+    assert.equal(Wd.feedTitle(xml), 'Example & Co');
+  });
+
+  test('RSS: parses an Atom feed, preferring the alternate link over other rel values', () => {
+    const xml = `<feed><title>An Atom feed</title>
+      <entry><title>First</title><link rel="self" href="https://example.com/self/1"/><link rel="alternate" href="https://example.com/1"/><published>2025-12-01T10:00:00Z</published></entry>
+      <entry><title>Second</title><link href="https://example.com/2"/><updated>2025-12-02T10:00:00Z</updated></entry>
+      </feed>`;
+    const items = Wd.parseFeed(xml);
+    assert.equal(items.length, 2);
+    assert.equal(items[0].link, 'https://example.com/1', 'rel="alternate" is preferred over rel="self"');
+    assert.equal(items[1].link, 'https://example.com/2', 'a link with no rel is used when there is no alternate');
+    assert.equal(items[1].date, Date.parse('2025-12-02T10:00:00Z'));
+    assert.equal(Wd.feedTitle(xml), 'An Atom feed');
+  });
+
+  test('RSS: garbage input parses to no items, not a crash', () => {
+    assert.deepEqual(Wd.parseFeed('not xml at all'), []);
+    assert.deepEqual(Wd.parseFeed(''), []);
+    assert.deepEqual(Wd.parseFeed(null), []);
+    assert.equal(Wd.feedTitle('not xml'), '');
+  });
+
+  test('RSS: items merge newest-first across feeds and are capped to the limit', () => {
+    const items = [
+      { title: 'A', link: 'https://x/a', date: 100, source: 'Feed 1' },
+      { title: 'B', link: 'https://x/b', date: 300, source: 'Feed 2' },
+      { title: 'C', link: 'https://x/c', date: 200, source: 'Feed 1' },
+    ];
+    assert.deepEqual(Wd.mergeFeedItems(items, 10).map(i => i.title), ['B', 'C', 'A']);
+    assert.equal(Wd.mergeFeedItems(items, 2).length, 2, 'the limit is respected');
+    assert.equal(Wd.mergeFeedItems(items, 0).length, 3, 'a non-positive limit falls back to the default cap (30)');
+    assert.deepEqual(Wd.mergeFeedItems(null, 10), []);
+  });
+
+  test('RSS settings: defaults, feeds without a valid http(s) address are dropped, feed count and limit are capped', () => {
+    assert.deepEqual(Wd.rssCfg(undefined), { name: '', feeds: [], limit: 30 });
+    const x = Wd.rssCfg({ name: ' News ', feeds: [{ id: '1', name: 'A', url: 'https://a.example/feed' }, { url: 'not-a-url' }, 'nope', null], limit: 999 });
+    assert.equal(x.name, 'News');
+    assert.deepEqual(x.feeds, [{ id: '1', name: 'A', url: 'https://a.example/feed' }]);
+    assert.equal(x.limit, 100, 'the limit is clamped to the maximum');
+    assert.equal(Wd.rssCfg({ feeds: Array.from({ length: 30 }, (_, i) => ({ url: `https://a${i}.example/` })) }).feeds.length, Wd.RSS_FEEDS_MAX, 'feeds beyond the maximum are dropped');
+  });
 });
 
 /* ───────────── 0.6.0: air-raid alerts (pure logic) ───────────── */
@@ -1432,6 +1555,180 @@ describe('widgets in the app (jsdom)', () => {
       assert.equal(a.w.document.querySelector('.mbox'), null);
       assert.deepEqual([...tile(a, 'worldclock').querySelectorAll('.wc-n')].map(x => x.textContent), ['London', 'Tokyo', 'Sydney']);
     } finally { await a.close(); }
+  });
+
+  test('daylight: no location by default; Configure finds a place via city search and the tile fills in, offline (no network for the sun math)', async () => {
+    const a = await boot(withTiles({ type: 'daylight' }), quiet);
+    try {
+      assert.match(tile(a, 'daylight').querySelector('.empty').textContent, /No location set/);
+      a.w.fetch = async u => {
+        if (!String(u).includes('geocoding')) throw new Error('offline');
+        return { ok: true, json: async () => ({ results: [{ name: 'Lviv', admin1: 'Lviv Oblast', country: 'Ukraine', latitude: 49.8397, longitude: 24.0297 }] }) };
+      };
+      menuConfigure(a, 'daylight');
+      const d = a.w.document;
+      d.querySelector('[aria-label="Find a city"]').value = 'Lviv';
+      [...d.querySelectorAll('.mbox button')].find(b => b.textContent === 'Search').click();
+      await settle();
+      d.querySelector('.city-res .mi').click();
+      assert.equal(ctl(a, 'Place').value, 'Lviv');
+      saveBtn(a).click();
+      const t = tile(a, 'daylight');
+      assert.equal(t.querySelectorAll('.dl-row').length, 2, 'sunrise and sunset rows');
+      assert.match(t.querySelector('.dl-len').textContent, /of daylight/);
+      assert.equal(t.querySelector('.ts').textContent, 'Lviv');
+      const saved = a.saved().ws[3].items.find(i => i.id === 'n0');
+      assert.equal(saved.cfg.place, 'Lviv'); assert.equal(saved.cfg.lat, 49.8397); assert.equal(saved.cfg.lon, 24.0297);
+    } finally { await a.close(); }
+  });
+
+  test('daylight: saving Configure with no location ever picked stores no lat/lon at all (not 0,0)', async () => {
+    const a = await boot(withTiles({ type: 'daylight' }), quiet);
+    try {
+      menuConfigure(a, 'daylight');
+      saveBtn(a).click();
+      const saved = a.saved().ws[3].items.find(i => i.id === 'n0');
+      assert.equal('lat' in saved.cfg, false); assert.equal('lon' in saved.cfg, false);
+      assert.match(tile(a, 'daylight').querySelector('.empty').textContent, /No location set/);
+    } finally { await a.close(); }
+  });
+
+  test('bookmarks: outside the extension it just says so, no permission button to click', async () => {
+    const a = await boot(withTiles({ type: 'bookmarks' }), quiet);
+    try {
+      const t = tile(a, 'bookmarks');
+      assert.match(t.querySelector('.note').textContent, /only available when VEGA runs as a browser extension/);
+      assert.equal(t.querySelector('button'), null);
+    } finally { await a.close(); }
+  });
+
+  test('bookmarks: in the extension, a permission gate first; once granted, newest-first by default and search filters by title or address', async () => {
+    const tree = [{ id: '0', children: [
+      { id: '1', title: 'Old', url: 'https://old.example/', dateAdded: 100 },
+      { id: '2', title: 'New', url: 'https://new.example/', dateAdded: 300 },
+    ] }];
+    let granted = false;
+    const a = await boot(withTiles({ type: 'bookmarks', cfg: { newTab: true } }), w => {
+      quiet(w);
+      w.browser = {
+        runtime: { id: 'x', getURL: p => p },
+        permissions: { contains: async () => granted, request: async () => { granted = true; return true; } },
+        bookmarks: { getTree: async () => tree },
+      };
+    });
+    try {
+      await settle();
+      let t = tile(a, 'bookmarks');
+      assert.match(t.textContent, /Allow tabs, bookmarks and history/);
+      assert.equal(t.querySelector('.bm-q'), null, 'no search box before the permission is granted');
+      t.querySelector('button.btn.main').click();
+      await settle();
+      const rowTitles = () => [...tile(a, 'bookmarks').querySelectorAll('a.bm-a .bm-t')].map(e => e.textContent);
+      assert.deepEqual(rowTitles(), ['New', 'Old'], 'most recently added first, with no search');
+      assert.equal(tile(a, 'bookmarks').querySelector('a.bm-a').target, '_blank', 'newTab from cfg is respected');
+      const q = tile(a, 'bookmarks').querySelector('.bm-q');
+      q.value = 'OLD'; q.dispatchEvent(new a.w.Event('input', { bubbles: true }));
+      assert.deepEqual(rowTitles(), ['Old'], 'a search matches the title, case-insensitively');
+    } finally { await a.close(); }
+  });
+
+  describe('RSS reader', () => {
+    const feedXml = (title, items) => `<rss><channel><title>${title}</title>${items.map(i => `<item><title>${i.t}</title><link>${i.l}</link><pubDate>${i.d}</pubDate></item>`).join('')}</channel></rss>`;
+
+    test('no feeds by default; adding two in Configure shows merged, newest-first headlines (falling back to each feed’s own title)', async () => {
+      const a = await boot(withTiles({ type: 'rss' }), w => {
+        w.fetch = async u => {
+          u = String(u);
+          if (u.includes('feed-a')) return { ok: true, text: async () => feedXml('Feed A', [{ t: 'Old from A', l: 'https://feed-a.example/1', d: 'Mon, 01 Dec 2025 08:00:00 GMT' }]) };
+          if (u.includes('feed-b')) return { ok: true, text: async () => feedXml('Feed B', [{ t: 'New from B', l: 'https://feed-b.example/1', d: 'Mon, 01 Dec 2025 09:00:00 GMT' }]) };
+          throw new Error('unexpected url ' + u);
+        };
+      });
+      try {
+        const t0 = tile(a, 'rss');
+        assert.match(t0.querySelector('.note').textContent, /Headlines from your own list/);
+        t0.querySelector('button.btn.main').click();
+        const addBtn = () => a.w.document.querySelector('.led-w > .btn');
+        addBtn().click(); addBtn().click();
+        const rows = a.w.document.querySelectorAll('.mbox .led-r');
+        assert.equal(rows.length, 2);
+        rows[0].querySelectorAll('input')[1].value = 'https://feed-a.example/rss';
+        rows[1].querySelectorAll('input')[1].value = 'https://feed-b.example/rss';
+        saveBtn(a).click();
+        await settle();
+        const t = tile(a, 'rss');
+        const titles = () => [...t.querySelectorAll('.rss-t')].map(e => e.textContent);
+        assert.deepEqual(titles(), ['New from B', 'Old from A'], 'newest first, across feeds');
+        assert.match(t.querySelector('.rss-m').textContent, /Feed B/, 'falls back to the feed’s own title when no name was given');
+        assert.match(t.querySelector('.ts').textContent, /2 items/);
+      } finally { await a.close(); }
+    });
+
+    test('Configure refuses to save a feed without a valid http(s) address', async () => {
+      const a = await boot(withTiles({ type: 'rss' }), quiet);
+      try {
+        tile(a, 'rss').querySelector('button.btn.main').click();
+        a.w.document.querySelector('.led-w > .btn').click();
+        const row = a.w.document.querySelector('.mbox .led-r');
+        row.querySelectorAll('input')[1].value = 'not-a-url';
+        saveBtn(a).click();
+        assert.ok(a.w.document.querySelector('.mbox'), 'an invalid address keeps the dialog open');
+      } finally { await a.close(); }
+    });
+
+    test('in the extension, a feed needs its own site’s permission before it is fetched; granting it loads the feed', async () => {
+      let granted = false;
+      const requested = [];
+      const a = await boot(withTiles({ type: 'rss', cfg: { feeds: [{ id: 'a', name: 'Test', url: 'https://feeds.example.com/rss' }] } }), w => {
+        w.fetch = async () => ({ ok: true, text: async () => feedXml('T', [{ t: 'Hi', l: 'https://feeds.example.com/1', d: 'Mon, 01 Dec 2025 08:00:00 GMT' }]) });
+        w.browser = {
+          runtime: { id: 'x', getURL: p => p },
+          permissions: { contains: async () => granted, request: async ({ origins }) => { requested.push(...origins); granted = true; return true; } },
+        };
+      });
+      try {
+        await settle();
+        let t = tile(a, 'rss');
+        assert.match(t.textContent, /needs permission to read/);
+        t.querySelector('button.btn.main').click();
+        await settle();
+        t = tile(a, 'rss');
+        assert.deepEqual([...t.querySelectorAll('.rss-t')].map(e => e.textContent), ['Hi']);
+        assert.deepEqual(requested, ['https://feeds.example.com/*']);
+      } finally { await a.close(); }
+    });
+
+    test('a feed that fails to load does not blank out items from the others; Retry re-fetches', async () => {
+      let fail = true;
+      const a = await boot(withTiles({ type: 'rss', cfg: { feeds: [{ id: 'a', name: 'Good', url: 'https://good.example/rss' }, { id: 'b', name: 'Bad', url: 'https://bad.example/rss' }] } }), w => {
+        w.fetch = async u => {
+          u = String(u);
+          if (u.includes('good')) return { ok: true, text: async () => feedXml('Good', [{ t: 'Works', l: 'https://good.example/1', d: 'Mon, 01 Dec 2025 08:00:00 GMT' }]) };
+          if (fail) throw new Error('offline');
+          return { ok: true, text: async () => feedXml('Bad', [{ t: 'Recovered', l: 'https://bad.example/1', d: 'Mon, 01 Dec 2025 09:00:00 GMT' }]) };
+        };
+      });
+      try {
+        await settle();
+        let t = tile(a, 'rss');
+        assert.deepEqual([...t.querySelectorAll('.rss-t')].map(e => e.textContent), ['Works'], 'the feed that loaded is still shown');
+        fail = false;
+        t.querySelector('[title="Refresh"]').click();
+        await settle();
+        t = tile(a, 'rss');
+        assert.deepEqual([...t.querySelectorAll('.rss-t')].map(e => e.textContent), ['Recovered', 'Works']);
+      } finally { await a.close(); }
+    });
+
+    test('with every feed failing and nothing cached, it offers Retry', async () => {
+      const a = await boot(withTiles({ type: 'rss', cfg: { feeds: [{ id: 'a', name: 'Down', url: 'https://down.example/rss' }] } }), w => { w.fetch = async () => { throw new Error('offline'); }; });
+      try {
+        await settle();
+        const t = tile(a, 'rss');
+        assert.match(t.querySelector('.note').textContent, /Could not load these feeds/);
+        assert.ok([...t.querySelectorAll('.btn')].some(b => b.textContent === 'Retry'));
+      } finally { await a.close(); }
+    });
   });
 
   test('countdown: shows days left, today, passed; Configure adds and removes events', async () => {
@@ -1981,7 +2278,7 @@ describe('0.5.0 release hygiene', () => {
   });
   test('every module type has a title, size limits, and a render function', () => {
     for (const t of Object.keys(grid.META)) assert.ok(S.mod[t], 'title for ' + t);
-    for (const t of ['clock', 'worldclock', 'countdown', 'rates', 'ambient']) assert.ok(new RegExp(`MODULES\\.${t}\\.render`).test(read('app.js')), t);
+    for (const t of ['clock', 'worldclock', 'countdown', 'rates', 'ambient', 'daylight', 'bookmarks', 'rss']) assert.ok(new RegExp(`MODULES\\.${t}\\.render`).test(read('app.js')), t);
   });
 });
 

@@ -22,8 +22,16 @@ Sizes are grid cells (the board is 12 columns wide, 8 rows visible). A tile can 
 | Focus timer | `timer` | 3×3 | 2×2 | 8×8 | `timer`, `settings.focusMin/breakMin` |
 | Tasks | `tasks` | 3×5 | 2×2 | 8×12 | `tasks` (shared by all task tiles) |
 | Notes | `notes` | 4×3 | 2×2 | 12×12 | `data[tileId].text` |
-| Links | `links` | 5×3 | 2×1 | 12×12 | `groups` (shared), `cfg.tab` per tile |
+| Links | `links` | 5×3 | 2×1 | 12×12 | `cfg.groups` per tile (own groups and links) |
 | Outages | `outage` | 3×3 | 2×2 | 12×8 | `cfg` per tile, cache `hud.outage` |
+| World clocks | `worldclock` | 4×2 | 2×1 | 8×8 | `cfg` per tile |
+| Countdown | `countdown` | 3×2 | 2×1 | 8×8 | `cfg` per tile |
+| Rates | `rates` | 3×2 | 2×1 | 8×8 | `cfg` per tile, cache `hud.rates` |
+| Ambient sounds | `ambient` | 3×3 | 2×2 | 8×8 | `cfg` per tile |
+| Air-raid alerts | `alerts` | 5×4 | 3×3 | 8×8 | `cfg` per tile, cache `hud.alerts` |
+| Daylight | `daylight` | 3×2 | 2×2 | 6×4 | `cfg` per tile |
+| Bookmarks | `bookmarks` | 3×4 | 2×2 | 8×12 | `cfg` per tile |
+| RSS reader | `rss` | 4×4 | 2×2 | 8×16 | `cfg` per tile, cache `hud.rss` |
 
 ### Clock ✅
 A clock with seven styles, set per tile in *Configure…* (tile menu `m`, or the command bar).
@@ -136,6 +144,32 @@ One widget that answers two questions: *where are alerts right now*, and *how so
 - **Size:** default 5×4, min 3×3, max 8×8. The map hides on very short tiles (`@container`); the status line and the estimate stay.
 - **Known limits, stated plainly:** the map's outlines are simplified for a small SVG, not surveying-grade. The kudyletyt.com alert source and live tracks both come from the same unofficial, volunteer-run project with no formal terms, and can be late, incomplete or wrong. Raion geometry and status are from that same source only — a handful of occupied Crimean and Luhansk raions have no entry in its hierarchy at all and show no status, and a pinned raion shows its own status but not its own arrival estimate (too small a unit to honestly estimate for; the estimate stays oblast-level). Without a usable track on course the estimate falls back to alert spread and a speed you pick. Either way it ignores routing, altitude, manoeuvres, and alerts that start with no warning; a ballistic threat leaves minutes or none at all. In-memory alert and track history resets on reload (the current status survives, the history does not). **It is a planning aid, never a safety source — always follow the official alert and the sirens.** The widget repeats this in its own text.
 
+### Daylight ✅
+Sunrise, sunset and day length for a place — a quiet companion to the outages widget (how much daylight is left to get things done without power).
+- **Data:** computed entirely offline from a standard solar-position formula (latitude, longitude, date) — no network request, no API, pure function like the clock widget.
+- **Location:** its own saved place (name + lat/lon), set the same way as the weather widget's city search (reuses the existing optional geocoding permission, no new one). Independent per tile — does not require a weather tile to exist.
+- **Shows:** sunrise and sunset time (12/24-hour, matching the clock setting), day length, and a line of daylight remaining — "sunrise in 1h 20m" before it starts, "sunset in 2h 14m" once the sun is up, "daylight is over for today" after it sets. Polar day/night are called out by name instead.
+- **Settings (`cfg`):** `name`, `place`, `lat`, `lon`, `hour12`.
+- **Size:** default 3×2, min 2×2, max 6×4.
+- **Limits:** standard sunrise/sunset (atmospheric refraction and the sun's apparent radius included, the usual everyday definition), not civil/nautical/astronomical twilight, and no atmospheric-pressure or altitude correction beyond that standard approximation — good enough for "how much daylight is left", not an almanac.
+
+### Bookmarks ✅
+A searchable, flat view of your browser's bookmark folders, in a tile.
+- **No search:** the most recently added bookmarks first, up to the configured limit. **Typing a search:** matches the title or address, in tree order, across every folder.
+- **Settings (`cfg`):** `limit` (1–100, default 20), `newTab`, `name`.
+- **Permissions:** the same bundled optional permission the command bar's link/tab/history search already asks for (`tabs`, `bookmarks` and `history` together — there is no bookmarks-only grant in the extension APIs). Asked once, from a button on the tile, the first time you add a Bookmarks tile or open one that was imported without it; every other bookmarks tile (and the command bar) then also has it.
+- **Keyboard:** `Enter` focuses the search box; `↓` from it reaches the list; `↑`/`↓` or `j`/`k` move between results; a plain click or `Enter` on a result opens it, the usual browser modifiers (`Ctrl`/`Cmd`-click, middle-click) work as they do on any link.
+- **Size:** default 3×4, min 2×2, max 8×12.
+- **Limits:** outside the extension (the plain-HTML/dev build) there is no bookmarks API at all, so the tile says so instead of offering the permission button.
+
+### RSS reader ✅
+Headlines merged from your own list of RSS or Atom feeds, newest first.
+- **Parsing:** a small regex-based RSS 2.0 / Atom parser (no `DOMParser`, no dependency) — title, link and date per item; CDATA and the common HTML entities are decoded. A feed with no name set in Configure falls back to its own `<title>`, then to its host.
+- **Settings (`cfg`):** `name`, `feeds` (list of `{id, name, url}`, 15 at most), `limit` (1–100, default 30, applied to the merged, cross-feed list).
+- **Permissions:** an optional host permission is requested per feed, the first time its host is needed (same pattern as the rates and outage widgets), but since a feed's address is whatever the user pastes in — not a fixed, known site — the manifest declares the broad `*://*/*` optional host permission so *any* host can be requested this way. Only the specific origin of each feed you actually add is ever granted; nothing is requested up front, and removing a feed does not revoke access already granted to its host (there is no per-origin "give back" API).
+- **Resilience:** feeds are fetched and cached independently (`hud.rss`, 15-minute refresh); a feed that fails to load does not hide items from the others still working, and *Retry* only shows up when every feed has failed with nothing cached.
+- **Keyboard:** `Enter` opens Configure when there are no feeds yet or permission is still needed, otherwise focuses the first item; `↑`/`↓` or `j`/`k` move between items; the usual link modifiers work on each headline (it is a plain link, opened in a new tab).
+- **Size:** default 4×4, min 2×2, max 8×16.
 
 ### More outage sources 📋
 Automatic schedules for more regions, as separate adapters behind the same widget.
@@ -204,21 +238,6 @@ A picker with ready-made wallpapers. Postponed because it needs content VEGA is 
 ### More integrations 💡
 Ideas that follow the same pattern (token stored locally, optional host permission, one adapter per service): GitLab merge requests and pipelines, Linear issues, Todoist or Microsoft To Do lists, Notion database view, Slack or email unread counts (these need OAuth), Sentry issue counts, uptime/status pages.
 
-### RSS reader 📋 (0.7.0)
-Latest items from feeds. **Config:** `feeds`, `limit`. **Permissions:** optional host permission per feed host.
-
-### Bookmarks 📋 (0.7.0)
-Browse or search bookmarks inside a tile. **Permissions:** optional `bookmarks` (already used by the command bar).
-
-### Daylight 📋 (0.7.0)
-Sunrise, sunset and day length for a place — a quiet companion to the outages widget (how much daylight is left to get things done without power).
-- **Data:** computed entirely offline from a standard solar-position formula (latitude, longitude, date) — no network request, no API, pure function like the clock widget.
-- **Location:** its own saved place (name + lat/lon), set the same way as the weather widget's city search (reuses the existing optional geocoding permission, no new one). Independent per tile — does not require a weather tile to exist.
-- **Shows:** sunrise and sunset time (12/24-hour, matching the clock setting), day length, and daylight remaining today; compact layouts drop down to just "sunset in 2h 14m".
-- **Config:** `name`, `lat`, `lon`, `format` (12/24-hour).
-- **Size:** default 3×2, min 2×2, max 6×4.
-- **Limits:** civil sunrise/sunset only (no twilight phases), no atmospheric refraction correction beyond the standard approximation — good enough for "how much daylight is left", not an almanac.
-
 ### Recent history 💡
 Recently visited pages. **Permissions:** optional `history`.
 
@@ -262,9 +281,9 @@ Clipboard shelf, habit streaks, world clocks, currency rates, system stats (not 
 
 **0.7.0 (in progress)**
 - [x] Links: independent link sets per tile, with an in-page editor (no more JSON)
-- [ ] RSS reader
-- [ ] Bookmarks
-- [ ] Daylight (sunrise, sunset, day length — offline, from a saved location)
+- [x] Daylight (sunrise, sunset, day length — offline, from a saved location)
+- [x] Bookmarks (browse/search, reusing the command bar's existing permission)
+- [x] RSS reader (feeds merged newest-first; a broad optional host permission, granted narrowly per feed)
 
 **Later (unscheduled)**
 - [ ] GitHub panel (pull requests, reviews, issues, notifications, CI)

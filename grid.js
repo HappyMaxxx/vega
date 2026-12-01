@@ -18,6 +18,9 @@ const META = {
   countdown: { def: [3, 2], min: [2, 1], max: [8, 8] },
   worldclock:{ def: [4, 2], min: [2, 1], max: [8, 8] },
   alerts:    { def: [5, 4], min: [3, 3], max: [8, 8] },
+  daylight:  { def: [3, 2], min: [2, 2], max: [6, 4] },
+  bookmarks: { def: [3, 4], min: [2, 2], max: [8, 12] },
+  rss:       { def: [4, 4], min: [2, 2], max: [8, 16] },
 };
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));

@@ -972,6 +972,245 @@ MODULES.countdown.render = (body, ctx) => {
   return { tick: () => { if (key() !== last) draw(); }, refresh: draw, configure };
 };
 
+/* ═════════════ daylight: sunrise, sunset, day length — computed offline from a saved place ═════════════ */
+MODULES.daylight.render = (body, ctx) => {
+  const it = ctx.it, root = h('div', { class: 'dl' });
+  body.append(root);
+  let c = W.daylightCfg(it.cfg), sun = null;
+  const fmt = d => { const pr = W.clockParts(d, c.hour12); return pr.hh + ':' + pr.mm + (pr.ampm ? ' ' + pr.ampm : ''); };
+  const draw = () => {
+    c = W.daylightCfg(it.cfg);
+    if (c.lat === null) { sun = null; root.replaceChildren(h('div', { class: 'empty', text: S.dl.noPlace })); ctx.setStatus(''); return; }
+    sun = W.sunTimes(c.lat, c.lon, new Date());
+    if (sun.polarDay || sun.polarNight) {
+      root.replaceChildren(h('div', { class: 'dl-big', text: sun.polarDay ? S.dl.polarDay : S.dl.polarNight }));
+    } else {
+      root.replaceChildren(
+        h('div', { class: 'dl-row' }, h('span', { class: 'dl-ico up' }), h('span', { class: 'dl-lab', text: S.dl.sunrise }), h('b', { text: fmt(sun.sunrise) })),
+        h('div', { class: 'dl-row' }, h('span', { class: 'dl-ico down' }), h('span', { class: 'dl-lab', text: S.dl.sunset }), h('b', { text: fmt(sun.sunset) })),
+        h('div', { class: 'dl-len', text: S.dl.length(W.minutesText(sun.dayLenMin)) }),
+        h('div', { class: 'dl-rem' }));
+    }
+    ctx.setStatus(c.place);
+    tick();
+  };
+  const tick = () => {
+    if (!sun || sun.polarDay || sun.polarNight) return;
+    const rem = root.querySelector('.dl-rem'); if (!rem) return;
+    const now = Date.now();
+    if (now < sun.sunrise.getTime()) rem.textContent = S.dl.untilSunrise(W.minutesText((sun.sunrise.getTime() - now) / 60000));
+    else if (now < sun.sunset.getTime()) rem.textContent = S.dl.untilSunset(W.minutesText((sun.sunset.getTime() - now) / 60000));
+    else rem.textContent = S.dl.over;
+  };
+  const configure = () => {
+    const x = W.daylightCfg(it.cfg);
+    const name = mkText(S.cf.name, x.name, S.cf.namePh, 40);
+    let lat = x.lat, lon = x.lon;
+    const place = h('input', { class: 'fi', value: x.place, readOnly: true, placeholder: S.dl.noPlace, 'aria-label': S.dl.place });
+    const cityQ = h('input', { class: 'fi', placeholder: S.cityPlaceholder, 'aria-label': S.setCityFind, autocomplete: 'off' });
+    const cityRes = h('div', { class: 'city-res', role: 'listbox' });
+    const searchCity = async () => {
+      const q = cityQ.value.trim(); if (q.length < 2) return;
+      const ok = await ensureOrigin(GEO + '*');                 // first statement: still inside the user gesture
+      if (!ok) { cityRes.replaceChildren(h('div', { class: 'note', text: S.cityDenied })); return; }
+      cityRes.replaceChildren(h('div', { class: 'note', text: S.bgProbing }));
+      try {
+        const list = await findCities(q);
+        cityRes.replaceChildren(...(list.length ? list.map(ci => h('button', { class: 'mi', type: 'button', role: 'option', onclick: () => {
+          place.value = ci.name; lat = ci.lat; lon = ci.lon;
+          cityRes.replaceChildren(h('div', { class: 'note', text: S.cityPicked(ci.name) }));
+        } }, h('span', { text: [ci.name, ci.admin, ci.country].filter(Boolean).join(', ') }), h('span', { class: 'phn', text: `${ci.lat.toFixed(2)}, ${ci.lon.toFixed(2)}` })))
+          : [h('div', { class: 'note', text: S.cityNone })]));
+      } catch { cityRes.replaceChildren(h('div', { class: 'note', text: S.cityFail })); }
+    };
+    const cityGo = h('button', { class: 'btn', type: 'button', onclick: searchCity }, S.citySearch);
+    cityQ.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); searchCity(); } });
+    const h12 = mkChk(x.hour12);
+    cfgModal(MODULES.daylight.title, [fld(S.cf.name, name),
+      h('h3', { text: S.dl.place }),
+      h('div', { class: 'fr' }, h('span', { text: S.setCityFind }), h('div', { class: 'row ctl' }, cityQ, cityGo)), cityRes,
+      fld(S.dl.place, place),
+      chkRow(S.ck.hour12, h12)], () => {
+      applyCfg(it, ctx, { name: name.value.trim(), place: place.value.trim(), lat: lat === null ? undefined : lat, lon: lon === null ? undefined : lon, hour12: h12.checked });
+      draw(); closeLayer();
+    });
+  };
+  draw();
+  return { tick, refresh: draw, configure };
+};
+
+/* ═════════════ bookmarks: a searchable view of your browser bookmarks ═════════════ */
+MODULES.bookmarks.render = (body, ctx) => {
+  const it = ctx.it, root = h('div', { class: 'bm' });
+  body.append(root);
+  let c = W.bookmarksCfg(it.cfg), all = [], q = '';
+  const input = h('input', { class: 'fi bm-q', type: 'text', placeholder: S.bm.placeholder, 'aria-label': S.bm.placeholder, autocomplete: 'off', spellcheck: 'false' });
+  const list = h('div', { class: 'bm-l', role: 'listbox' });
+  const renderList = () => {
+    const rows = W.searchBookmarks(all, q, c.limit);
+    list.replaceChildren(...(rows.length ? rows.map(b => h('div', { class: 'bm-r', role: 'option' },
+      h('a', { class: 'bm-a', href: safeUrl(b.url), target: c.newTab ? '_blank' : null, rel: c.newTab ? 'noopener noreferrer' : null },
+        h('span', { class: 'bm-t', text: b.title }), h('span', { class: 'bm-h', text: host(b.url) }))))
+      : [h('div', { class: 'empty', text: q ? S.bm.noMatch(q) : S.bm.none })]));
+    ctx.setStatus(rows.length ? S.bm.count(rows.length) : '');
+  };
+  const load = async () => {
+    try { all = W.flattenBookmarks(await api.bookmarks.getTree()); } catch { all = []; }
+    renderList();
+  };
+  const draw = () => {
+    c = W.bookmarksCfg(it.cfg);
+    if (!isExt) { root.replaceChildren(h('div', { class: 'bm-empty' }, h('div', { class: 'note', text: S.bm.extOnly }))); ctx.setStatus(''); return; }
+    if (!hasPerms) {
+      root.replaceChildren(h('div', { class: 'bm-empty' }, h('div', { class: 'note', text: S.bm.setupHint }),
+        h('button', { class: 'btn main', type: 'button', onclick: async () => { await grantPerms(); draw(); } }, S.cmdPerms)));
+      ctx.setStatus(''); return;
+    }
+    root.replaceChildren(h('div', { class: 'bm-bar' }, input, h('button', { class: 'btn', type: 'button', title: S.bm.refresh, 'aria-label': S.bm.refresh, onclick: load }, '↻')), list);
+    load();
+  };
+  input.addEventListener('input', () => { q = input.value; renderList(); });
+  input.addEventListener('keydown', e => { if (e.key === 'ArrowDown') { const a = list.querySelector('a.bm-a'); if (a) { e.preventDefault(); a.focus(); } } });
+  list.addEventListener('keydown', e => {
+    const as = [...list.querySelectorAll('a.bm-a')], i = as.indexOf(e.target);
+    if (i < 0) return;
+    if (e.key === 'ArrowDown' || e.code === 'KeyJ') { e.preventDefault(); as[Math.min(i + 1, as.length - 1)].focus(); }
+    else if (e.key === 'ArrowUp' || e.code === 'KeyK') { e.preventDefault(); if (i === 0) input.focus(); else as[i - 1].focus(); }
+  });
+  draw();
+  const configure = () => {
+    const x = W.bookmarksCfg(it.cfg);
+    const name = mkText(S.cf.name, x.name, S.cf.namePh, 40);
+    const limit = h('input', { class: 'fi', type: 'number', min: 1, max: 100, value: x.limit, 'aria-label': S.bm.limit });
+    const newTab = mkChk(x.newTab);
+    cfgModal(MODULES.bookmarks.title, [fld(S.cf.name, name), fld(S.bm.limit, limit), chkRow(S.bm.newTab, newTab)], () => {
+      applyCfg(it, ctx, { name: name.value.trim(), limit: parseInt(limit.value, 10) || undefined, newTab: newTab.checked });
+      draw(); closeLayer();
+    });
+  };
+  return { refresh: draw, configure, enter: () => { if (!isExt || !hasPerms) return false; input.focus(); } };
+};
+
+/* ═════════════ RSS / Atom reader: headlines from a user-picked list of feeds ═════════════ */
+const RSSKEY = 'hud.rss', RSS_TTL = 15 * 60e3;
+const rssCache = {
+  read() { try { return JSON.parse(localStorage.getItem(RSSKEY)) || {}; } catch { return {}; } },
+  write(c) { try { localStorage.setItem(RSSKEY, JSON.stringify(c)); } catch { /* storage full or blocked */ } },
+};
+const feedOrigin = url => { try { return new URL(url).origin + '/*'; } catch { return null; } };
+async function fetchFeed(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(r.status);
+  const text = await r.text();
+  const items = W.parseFeed(text);
+  if (!items.length) throw new Error('empty');
+  return { title: W.feedTitle(text), items };
+}
+const rssRelTime = ts => {
+  if (!ts) return '';
+  const mins = Math.round((Date.now() - ts) / 60000);
+  if (mins < 1) return S.rss.justNow;
+  if (mins < 60) return S.rss.minsAgo(mins);
+  const hrs = Math.round(mins / 60);
+  return hrs < 24 ? S.rss.hoursAgo(hrs) : S.rss.daysAgo(Math.round(hrs / 24));
+};
+
+MODULES.rss.render = (body, ctx) => {
+  const it = ctx.it, root = h('div', { class: 'rss' });
+  body.append(root);
+  let cache = rssCache.read(), dead = false, loading = false, needAccess = [], attempted = false, failed = false;
+  const cfg = () => W.rssCfg(it.cfg);
+  const refreshBtn = h('button', { class: 'btn', type: 'button', title: S.rss.refresh, 'aria-label': S.rss.refresh, onclick: () => load(true) }, '↻');
+  const list = h('div', { class: 'rss-l', role: 'listbox' });
+  list.addEventListener('keydown', e => {
+    const as = [...list.querySelectorAll('a.rss-a')], i = as.indexOf(e.target);
+    if (i < 0) return;
+    if (e.key === 'ArrowDown' || e.code === 'KeyJ') { e.preventDefault(); as[Math.min(i + 1, as.length - 1)].focus(); }
+    else if (e.key === 'ArrowUp' || e.code === 'KeyK') { e.preventDefault(); as[Math.max(i - 1, 0)].focus(); }
+  });
+  const draw = () => {
+    const x = cfg();
+    if (!x.feeds.length) {
+      root.replaceChildren(h('div', { class: 'rss-empty' }, h('div', { class: 'note', text: S.rss.setupHint }), h('button', { class: 'btn main', type: 'button', onclick: configure }, S.rss.setup)));
+      ctx.setStatus(''); return;
+    }
+    if (needAccess.length) {
+      root.replaceChildren(h('div', { class: 'rss-empty' }, h('div', { class: 'note', text: S.rss.needAccess }),
+        h('button', { class: 'btn main', type: 'button', onclick: async () => { if (await ensureOrigin(needAccess)) { needAccess = []; load(true); } } }, S.rss.allow)));
+      ctx.setStatus(''); return;
+    }
+    const all = [];
+    for (const f of x.feeds) {
+      const e = cache[f.url];
+      if (e && e.items) for (const i of e.items) all.push({ title: i.title, link: i.link, date: i.date, source: f.name || e.title || host(f.url) });
+    }
+    const rows = W.mergeFeedItems(all, x.limit);
+    if (!rows.length) {
+      const msg = loading || !attempted ? S.rss.loading : failed ? S.rss.fail : S.rss.empty;
+      root.replaceChildren(h('div', { class: 'rss-empty' }, h('div', { class: 'note', text: msg }),
+        failed && !loading ? h('button', { class: 'btn', type: 'button', onclick: () => load(true) }, S.rss.retry) : null));
+      ctx.setStatus(''); return;
+    }
+    list.replaceChildren(...rows.map(r => h('div', { class: 'rss-r', role: 'option' },
+      h('a', { class: 'rss-a', href: safeUrl(r.link), target: '_blank', rel: 'noopener noreferrer' },
+        h('span', { class: 'rss-t', text: r.title }), h('span', { class: 'rss-m', text: [r.source, rssRelTime(r.date)].filter(Boolean).join(' · ') })))));
+    root.replaceChildren(h('div', { class: 'rss-bar' }, refreshBtn), list);
+    ctx.setStatus(S.rss.count(rows.length));
+  };
+  const load = async force => {
+    const x = cfg();
+    if (!x.feeds.length) { draw(); return; }
+    const origins = [...new Set(x.feeds.map(f => feedOrigin(f.url)).filter(Boolean))];
+    const missing = [];
+    for (const o of origins) if (!(await hasOrigin(o))) missing.push(o);
+    if (missing.length) { needAccess = missing; draw(); return; }
+    needAccess = [];
+    if (loading) return;
+    loading = true; draw();
+    let anyOk = false, anyErr = false;
+    await Promise.all(x.feeds.map(async f => {
+      const e = cache[f.url];
+      if (e && Date.now() - e.ts < RSS_TTL && !force) { if (e.items && e.items.length) anyOk = true; return; }
+      try { const r = await fetchFeed(f.url); cache[f.url] = { ts: Date.now(), title: r.title, items: r.items }; anyOk = true; }
+      catch { anyErr = true; if (!e) cache[f.url] = { ts: Date.now(), items: [] }; }
+    }));
+    rssCache.write(cache);
+    attempted = true; failed = anyErr && !anyOk;
+    loading = false;
+    if (!dead) draw();
+  };
+  const configure = () => {
+    const x = W.rssCfg(it.cfg);
+    const name = mkText(S.cf.name, x.name, S.cf.namePh, 40);
+    const feedsEd = listEditor(x.feeds, f => {
+      const fname = mkText(S.rss.feedName, f.name, S.rss.feedNamePh, 60);
+      const url = h('input', { class: 'fi', type: 'url', value: f.url || '', placeholder: S.rss.feedUrl, 'aria-label': S.rss.feedUrl });
+      return { el: h('div', { class: 'led-f' }, fname, url), read: () => ({ id: f.id || uid(), name: fname.value.trim(), url: url.value.trim() }), focus: () => fname.focus() };
+    }, () => ({ id: uid(), name: '', url: '' }), W.RSS_FEEDS_MAX);
+    const limit = h('input', { class: 'fi', type: 'number', min: 1, max: 100, value: x.limit, 'aria-label': S.rss.limit });
+    cfgModal(MODULES.rss.title, [fld(S.cf.name, name), h('h3', { text: S.rss.feeds }), h('div', { class: 'note', text: S.rss.feedHint }), feedsEd.el, fld(S.rss.limit, limit)], async () => {
+      const feeds = feedsEd.read().filter(f => f.url);
+      if (feeds.some(f => !/^https?:\/\//i.test(f.url))) return toast(S.rss.badUrl);
+      const origins = [...new Set(feeds.map(f => feedOrigin(f.url)).filter(Boolean))];
+      if (origins.length && !(await ensureOrigin(origins))) return toast(S.rss.denied);
+      applyCfg(it, ctx, { name: name.value.trim(), feeds, limit: parseInt(limit.value, 10) || undefined });
+      needAccess = []; attempted = false; failed = false; closeLayer(); draw(); load(true);
+    });
+  };
+  draw(); load(false);
+  const iv = setInterval(() => load(false), 5 * 60e3);
+  return {
+    destroy() { dead = true; clearInterval(iv); }, refresh: () => load(true), configure,
+    enter: () => {
+      const x = cfg();
+      if (!x.feeds.length || needAccess.length) { configure(); return false; }
+      const a = list.isConnected ? list.querySelector('a.rss-a') : null;
+      if (!a) return false;
+      a.focus();
+    },
+  };
+};
+
 /* ═════════════ rates: NBU official rates, Monobank buy/sell, crypto (Binance bid/ask) ═════════════ */
 const NBU_ORIGIN = 'https://bank.gov.ua/*', MONO_ORIGIN = 'https://api.monobank.ua/*', BINANCE_ORIGIN = 'https://data-api.binance.vision/*', RKEY = 'hud.rates';
 const RATE_ORIGIN = { nbu: NBU_ORIGIN, mono: MONO_ORIGIN, crypto: BINANCE_ORIGIN };
@@ -1616,7 +1855,7 @@ const outageCache = {
 };
 const hasOrigin = origin => !isExt || !api.permissions || !api.permissions.contains
   ? Promise.resolve(true)
-  : api.permissions.contains({ origins: [origin] }).catch(() => false);
+  : api.permissions.contains({ origins: Array.isArray(origin) ? origin : [origin] }).catch(() => false);
 
 function ouIcon(type) {
   const ns = 'http://www.w3.org/2000/svg';
@@ -2119,7 +2358,7 @@ function hl(label, idx) {
 const GEO = 'https://geocoding-api.open-meteo.com/';
 async function ensureOrigin(origin) {
   if (!isExt || !api.permissions || !api.permissions.request) return true;
-  try { return await api.permissions.request({ origins: [origin] }); }
+  try { return await api.permissions.request({ origins: Array.isArray(origin) ? origin : [origin] }); }
   catch { return true; }                         // permission API without optional hosts: just try the request
 }
 async function findCities(q) {

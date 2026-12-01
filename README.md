@@ -33,7 +33,7 @@ A new tab is the page you see a hundred times a day. VEGA makes it calm, fast an
 
 | | |
 | --- | --- |
-| **Widgets** | Clock (7 styles), weather, focus timer, tasks, notes, link groups, power outage schedule, world clocks, countdown, currency rates, ambient sounds, air-raid alerts. Each adapts its layout to the size you give it and has its own settings. See [docs/WIDGETS.md](docs/WIDGETS.md). |
+| **Widgets** | Clock (7 styles), weather, focus timer, tasks, notes, link groups, power outage schedule, world clocks, countdown, currency rates, ambient sounds, air-raid alerts, daylight (sunrise/sunset), bookmarks, RSS reader. Each adapts its layout to the size you give it and has its own settings. See [docs/WIDGETS.md](docs/WIDGETS.md). |
 | **Workspaces** | Up to nine boards (`1`–`9`), i3-style, each with its own layout. Send a tile to another workspace with `Shift`+`1`–`9`, the tile menu, the command bar, or by dragging it onto the workspace button. |
 | **Command bar** | `/` or `Ctrl+K`. Fuzzy search over your links and commands. `! g query` searches a specific engine, `+ buy milk` adds a task. Typing in the wrong layout is detected. |
 | **Tile menu** | Hover a tile, or press `M`: delete, duplicate, move to a workspace, reset size. |
@@ -147,7 +147,7 @@ VEGA collects nothing. Data stays in your browser. The ambient sounds widget str
 | Permission | Required | Used for |
 | --- | --- | --- |
 | `https://api.open-meteo.com/*` | yes | The weather tile. Sends only the coordinates you set. |
-| `https://geocoding-api.open-meteo.com/*` | optional | Finding a city by name in Settings. Asked the first time you search. |
+| `https://geocoding-api.open-meteo.com/*` | optional | Finding a city by name in Settings (weather) or a Daylight tile's own Configure. Asked the first time you search. |
 | `https://bank.gov.ua/*` | optional | The rates widget (National Bank of Ukraine exchange rates). Asked when you set it up. |
 | `https://api.monobank.ua/*` | optional | The rates widget, monobank buy/sell prices. Asked when you choose that source. |
 | `https://data-api.binance.vision/*` | optional | The rates widget, crypto prices (Binance public market data). Asked when you choose that source. |
@@ -155,7 +155,8 @@ VEGA collects nothing. Data stays in your browser. The ambient sounds widget str
 | `https://app.yasno.ua/*` | optional | The outages widget, Yasno source. Asked when you choose it. |
 | `https://api.alerts.in.ua/*` | optional | The air-raid alerts widget, official per-oblast status. Asked when you save a token. |
 | `https://api.kudyletyt.com/*` | optional | The air-raid alerts widget, optional live drone/missile tracks (unofficial, see above). Asked only if you turn it on. |
-| `tabs`, `bookmarks`, `history` | optional | Searching them from the command bar. Asked when you enable it. |
+| `tabs`, `bookmarks`, `history` | optional | Searching them from the command bar, or browsing bookmarks in a Bookmarks tile (same bundled permission either way). Asked when you enable either. |
+| `*://*/*` | optional | The RSS reader. A feed's address is whatever you paste in, so this is declared to make per-feed requests possible at all — but only the specific site of each feed you actually add is ever asked for or granted, one host at a time, the same way the rates and outages widgets ask for their own fixed hosts. |
 | `sessions` | optional | Hiding the helper tab of "Focus the page" from recently closed tabs. Asked when you enable it. |
 
 Where data lives:
@@ -214,7 +215,7 @@ See the checklist in [docs/WIDGETS.md](docs/WIDGETS.md#checklist) and the [chang
 - **0.4** Power outage schedule widget (shipped), more automatic sources as open data allows.
 - **0.5** Clock styles and alignment, per-tile link settings, world clocks, countdown, currency rates, ambient sounds (shipped).
 - **0.6** Air-raid alerts widget (shipped): a real, animated map of Ukraine's oblasts that zooms to the one(s) you pin, a choice of status source (official alerts.in.ua or kudyletyt.com), raion-level drill-down with kudyletyt.com, a spread-based arrival estimate, a trip planner, and optional live tracks from an independent project.
-- **0.7 (in progress)** Links: each tile now owns its groups outright, with an in-page editor (no more JSON) — plus an RSS reader, a bookmarks widget, and a Daylight widget (sunrise, sunset, day length, offline).
+- **0.7 (in progress)** Links: each tile now owns its groups outright, with an in-page editor (no more JSON). Shipped so far: a Daylight widget (sunrise, sunset, day length, offline), a Bookmarks widget, and an RSS reader (feeds merged newest-first, each fetched and cached on its own).
 - **Next** live target positions for air-raid alerts, once a source permits reuse.
 - **Ideas** a radio/music player, recorded sound loops.
 - **Later** GitHub panel (pull requests, reviews, CI), calendar (ICS) and Google Calendar/Tasks, Jira panel and Jira-style tasks with a board view, optional AI in the command bar (your own key, stored locally), browser sync, packaging scripts, English/Ukrainian UI switch.

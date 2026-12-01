@@ -6,7 +6,7 @@ const S = {
   lang: 'en', locale: 'en-GB',
 
   // modules
-  mod: { clock: 'clock', weather: 'weather', timer: 'focus', tasks: 'tasks', notes: 'notes', links: 'links', outage: 'outages', ambient: 'sounds', rates: 'rates', countdown: 'countdown', worldclock: 'world clocks', alerts: 'alerts' },
+  mod: { clock: 'clock', weather: 'weather', timer: 'focus', tasks: 'tasks', notes: 'notes', links: 'links', outage: 'outages', ambient: 'sounds', rates: 'rates', countdown: 'countdown', worldclock: 'world clocks', alerts: 'alerts', daylight: 'daylight', bookmarks: 'bookmarks', rss: 'RSS reader' },
   addModule: 'Add',
   moduleWord: 'module',
 
@@ -323,6 +323,31 @@ const S = {
     tracksSource: 'kudyletyt.com', tracksOffline: 'tracks offline',
     trackNames: { drone: 'propeller drone', jet: 'jet-powered drone', molnia: 'fast attack drone' },
     trackActive: 'active', trackEnded: 'last seen',
+  },
+  // daylight
+  dl: {
+    noPlace: 'No location set. Add one in Configure…', place: 'Place',
+    sunrise: 'Sunrise', sunset: 'Sunset', length: (t) => `${t} of daylight`,
+    untilSunrise: (t) => `Sunrise in ${t}`, untilSunset: (t) => `Sunset in ${t}`, over: 'Daylight is over for today',
+    polarDay: 'Polar day — the sun does not set', polarNight: 'Polar night — the sun does not rise',
+  },
+  // bookmarks
+  bm: {
+    setupHint: 'Browse and search your browser bookmarks in a tile.',
+    extOnly: 'Bookmarks are only available when VEGA runs as a browser extension.',
+    placeholder: 'Search bookmarks', refresh: 'Refresh', limit: 'Items to show (no search)', newTab: 'Open in a new tab',
+    none: 'No bookmarks yet.', noMatch: (q) => `No bookmarks match "${q}".`,
+    count: (n) => n === 1 ? '1 bookmark' : `${n} bookmarks`,
+  },
+  rss: {
+    setupHint: 'Headlines from your own list of RSS or Atom feeds.', setup: 'Set up',
+    allow: 'Allow access to these feeds', needAccess: 'VEGA needs permission to read these feeds’ sites before it can show them.', denied: 'Permission not granted.',
+    feeds: 'Feeds', feedHint: 'Any RSS or Atom address. Leave the name blank to use the feed’s own title.',
+    feedName: 'Name (optional)', feedNamePh: 'e.g. Hacker News', feedUrl: 'Feed address (https://…)', badUrl: 'Every feed needs an address starting with http:// or https://',
+    limit: 'Items to show', refresh: 'Refresh', max: 'Fifteen feeds at most.',
+    loading: 'Loading…', empty: 'No items yet.', fail: 'Could not load these feeds.', retry: 'Retry',
+    count: (n) => n === 1 ? '1 item' : `${n} items`,
+    justNow: 'just now', minsAgo: (n) => `${n}m ago`, hoursAgo: (n) => `${n}h ago`, daysAgo: (n) => `${n}d ago`,
   },
   setLinkTheme: 'Use theme colours for link dots',
   themes: { gruvbox: 'Gruvbox Material', tokyo: 'Tokyo Night', mocha: 'Catppuccin Mocha', nord: 'Nord', rose: 'Rosé Pine', paper: 'Paper (light)', arc: 'Arc Reactor' },

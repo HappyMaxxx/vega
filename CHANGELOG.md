@@ -6,11 +6,9 @@ Existing data is kept: every new setting is optional.
 
 ### Added
 - **Links: independent link sets per tile.** Each Links tile owns its groups outright instead of sharing one global pool, with an in-page editor (add/remove/reorder groups and links, no more JSON). A pre-0.7 tile's selection is copied into its own groups the first time it renders, additively; nothing is lost.
-
-### Planned
-- **RSS reader.** Latest items from feeds you add.
-- **Bookmarks.** Browse/search your browser bookmarks in a tile.
-- **Daylight.** Sunrise, sunset and day length, computed offline from a saved location (its own, set the same way as the weather widget's city search) — no network request.
+- **Daylight widget.** Sunrise, sunset and day length for a place, computed entirely offline (no network request) from a saved location — its own, set the same way as the weather widget's city search. Shows a line of time remaining until sunrise or sunset, and calls out polar day/night where they occur.
+- **Bookmarks widget.** Browse and search your browser bookmarks in a tile — most recently added first, or filter by title/address. Reuses the same bundled permission the command bar's bookmark/tab/history search already asks for; nothing new to grant if you already use that.
+- **RSS reader widget.** Headlines merged from your own list of RSS or Atom feeds, newest first, with each feed fetched and cached independently so one broken feed does not blank out the others. Since a feed's address is whatever you paste in rather than a fixed, known site, the optional host permission is requested narrowly per feed, the first time it is needed — but the manifest now declares the broader `*://*/*` optional host permission so any site can be asked for this way; nothing is granted beyond the specific feeds you actually add.
 
 ## 0.6.0
 

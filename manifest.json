@@ -36,7 +36,8 @@
     "https://data-api.binance.vision/*",
     "https://bezsvitla.com.ua/*",
     "https://geocoding-api.open-meteo.com/*",
-    "https://app.yasno.ua/*"
+    "https://app.yasno.ua/*",
+    "*://*/*"
   ],
   "host_permissions": [
     "https://api.open-meteo.com/*"
