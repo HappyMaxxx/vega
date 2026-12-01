@@ -218,7 +218,7 @@ See the checklist in [docs/WIDGETS.md](docs/WIDGETS.md#checklist) and the [chang
 - **0.7** Links: each tile now owns its groups outright, with an in-page editor (no more JSON) (shipped). A Daylight widget (sunrise, sunset, day length, offline), a Bookmarks widget, and an RSS reader (feeds merged newest-first, each fetched and cached on its own) (shipped).
 - **Next** live target positions for air-raid alerts, once a source permits reuse.
 - **Ideas** a radio/music player, recorded sound loops.
-- **Later** GitHub panel (pull requests, reviews, CI), calendar (ICS) and Google Calendar/Tasks, Jira panel and Jira-style tasks with a board view, optional AI in the command bar (your own key, stored locally), browser sync, packaging scripts, English/Ukrainian UI switch.
+- **Later** GitHub panel (pull requests, reviews, CI), calendar (ICS) and Google Calendar/Tasks, Jira panel and Jira-style tasks with a board view, optional AI in the command bar (your own key, stored locally), browser sync, packaging scripts, English/Ukrainian UI switch, config export/import as a shareable code (your whole setup — workspaces, tile layout, widget settings — packed into one string someone else can paste in to reproduce it exactly, the way CS2 shares a settings/config string).
 
 ## License
 

@@ -1,3 +1,4 @@
+zip
 *.zip
 node_modules/
 # personal data must never be committed

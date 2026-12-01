@@ -300,6 +300,7 @@ const S = {
     mapLabel: 'Air-raid alert map of Ukraine',
     level: { red: 'Alert active', yellow: 'Preliminary alert', partial: 'Partial alert (part of the oblast)', none: 'No alert' },
     eta: (min, max) => `Possible alert in ${min}–${max} min`, etaNone: 'No incoming estimate right now.',
+    etaTarget: (min, max) => `Target may arrive in ${min}–${max} min`,
     disclaimer: 'A rough planning estimate, not a safety source. Always follow the official alert and the sirens.',
     mapCredit: 'Map: © OpenStreetMap contributors, via geoBoundaries.org (ODbL)',
     manualNote: (name, m) => `Marked in ${name} ${m < 1 ? 'just now' : m + ' min ago'} — this estimate is yours, not official.`,

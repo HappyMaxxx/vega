@@ -1490,7 +1490,7 @@ async function fetchKudyletytAlerts() {
     const rid = String(e.regionId);
     if (e.regionType === 'District' && W.GEO_RAION_PATHS[rid]) raions[rid] = levelOf(e);
   }
-  return { ts: Date.now(), raw: codes.join(''), raions };
+  return { ts: Date.now(), raw: W.upgradeFullyCoveredOblasts(codes, raions, KUDYLETYT_REGION_OBLAST).join(''), raions };
 }
 async function fetchTracks() {
   const r = await fetch(W.TRACKS_ENDPOINT, { headers: { Accept: 'application/json' } });
@@ -1585,11 +1585,18 @@ MODULES.alerts.render = (body, ctx) => {
     const pinnedIdx = x.pinned.map(id => W.OBLAST_BY_ID[id]);
     for (const o of PROJ) {
       const row = rows && rows[o.idx];
-      const level = row && row.active ? row.level || 'partial' : 'none';
+      let level = row && row.active ? row.level || 'partial' : 'none';
+      // kudyletyt.com always draws real raion-level detail below (for every oblast, not just a pinned one), so its
+      // own "partial" placeholder — a wash over the whole shape, standing in for "somewhere in here" — would only
+      // ever contradict that detail (e.g. colouring a quiet half of the oblast) instead of adding to it. Dropped in
+      // favour of showing nothing at the oblast level and letting the raion shapes speak for themselves.
+      if (level === 'partial' && x.source === 'kudyletyt') level = 'none';
       const pinned = pinnedIdx.includes(o.idx);
       const dist = x.focus ? W.nearestPinnedKm(o.idx, pinnedIdx) : null;
       // Falls off fast (not linearly): a neighbouring oblast should already read as background, not still half-bright.
-      const op = pinned || dist === null ? 1 : Math.max(.05, Math.exp(-dist / 120));
+      // Never dims an oblast that actually has a status, though — fading a real red down to near-invisible would
+      // read as "nothing going on" rather than "elsewhere", which is worse than not dimming it at all.
+      const op = pinned || dist === null || level !== 'none' ? 1 : Math.max(.05, Math.exp(-dist / 120));
       const g = svgEl('path', { d: W.GEO_PATHS[o.id], 'fill-rule': 'evenodd', 'vector-effect': 'non-scaling-stroke', class: 'al-o ' + (level === 'red' ? 'r' : level === 'yellow' ? 'y' : level === 'partial' ? 'p' : 'n') + (pinned ? ' pin' : ''), tabindex: '0', role: 'button', 'aria-label': `${o.name}: ${S.al.level[level]}` });
       g.style.opacity = op.toFixed(2);
       g.append(svgEl('title', {}));
@@ -1598,15 +1605,15 @@ MODULES.alerts.render = (body, ctx) => {
       g.addEventListener('keydown', e => { if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); toggleOblast(o.id); } });
       zoomG.append(g);
     }
-    // Raion-level status, shown for every pinned oblast whenever the source can tell it (kudyletyt.com only): a
-    // "partial" oblast's colour alone does not say which part, so each raion is drawn on top with its own colour,
-    // transparent where it is quiet. Always visible — but only clickable/pinnable with "pick individual raions" on
-    // (Configure). Off (the default), the shapes are purely informational: `pointer-events: none` lets a click pass
-    // straight through to the oblast underneath, so the plain one-click oblast toggle stays that simple for anyone
-    // who has not turned it on.
+    // Raion-level status, drawn for every oblast the source can tell it for (kudyletyt.com only), not just a pinned
+    // one — the oblast itself no longer carries a "partial" wash, so this is the only place that status shows up.
+    // Each raion is its own shape with its own colour, transparent where it is quiet (nothing invented for it).
+    // Always visible — but only clickable/pinnable with "pick individual raions" on (Configure). Off (the default),
+    // the shapes are purely informational: `pointer-events: none` lets a click pass straight through to the oblast
+    // underneath, so the plain one-click oblast toggle stays that simple for anyone who has not turned it on.
     const liveRaions = x.raionMode ? x.pinnedRaions.filter(rid => x.pinned.includes(KUDYLETYT_REGION_OBLAST[rid])) : [];
     if (x.source === 'kudyletyt') {
-      for (const rid of x.pinned.flatMap(id => W.raionsInOblast(id, KUDYLETYT_REGION_OBLAST))) {
+      for (const rid of Object.keys(W.GEO_RAION_PATHS)) {
         const code = (raionStatus && raionStatus[rid]) || 'N';
         const level = code === 'R' ? 'red' : code === 'Y' ? 'yellow' : 'none';
         const pinned = liveRaions.includes(rid);
@@ -1623,6 +1630,15 @@ MODULES.alerts.render = (body, ctx) => {
         zoomG.append(rp);
       }
     }
+    // Administrative borders, drawn last so they stay on top of every fill colour: a coloured shape's own stroke
+    // matches its fill (to bridge tiny gaps between independently-simplified neighbours that do not quite tile),
+    // so it cannot double as a border colour too — two same-status neighbours would otherwise share an invisible
+    // seam. Purely visual (`pointer-events: none`): clicks still land on the oblast/raion shapes underneath.
+    // A pinned oblast/raion gets this pass's own accent-coloured, thicker border (never just left to the fill
+    // shape's own stroke underneath) — that stroke is what actually says "this is one of the ones you're watching",
+    // so it has to win here too, not just be the first thing this top layer paints over.
+    for (const o of PROJ) zoomG.append(svgEl('path', { d: W.GEO_PATHS[o.id], 'fill-rule': 'evenodd', 'vector-effect': 'non-scaling-stroke', class: 'al-ob' + (pinnedIdx.includes(o.idx) ? ' pin' : '') }));
+    if (x.source === 'kudyletyt') for (const rid of Object.keys(W.GEO_RAION_PATHS)) zoomG.append(svgEl('path', { d: W.GEO_RAION_PATHS[rid], 'vector-effect': 'non-scaling-stroke', class: 'al-rb' + (liveRaions.includes(rid) ? ' pin' : '') }));
     if (x.useTracks && tracksCache) for (const tr of tracksCache.tracks) {
       const p = W.projectPoint(tr.lat, tr.lon);
       const mk = svgEl('path', { d: 'M0,-9 L6,7 L0,3 L-6,7 Z', 'vector-effect': 'non-scaling-stroke', class: 'al-tr al-tr-' + tr.type + (tr.active ? '' : ' stale'), transform: `translate(${p.x.toFixed(1)},${p.y.toFixed(1)}) rotate(${(tr.heading || 0).toFixed(0)})` });
@@ -1672,7 +1688,7 @@ MODULES.alerts.render = (body, ctx) => {
       // A visible, always-clickable way to unpin: once a raion is drawn over this oblast on the map, the oblast's
       // own shape no longer gets the click (the raion on top does), so the map alone can no longer remove it.
       const unpin = h('button', { class: 'al-x', type: 'button', 'aria-label': S.al.unpin(W.OBLASTS[idx].name), onclick: () => toggleOblast(id) }, '×');
-      return { idx, name: h('span', { class: 'al-pin al-' + level, text: W.OBLASTS[idx].name + ': ' + S.al.level[level] }), eta, unpin };
+      return { idx, active: row.active, name: h('span', { class: 'al-pin al-' + level, text: W.OBLASTS[idx].name + ': ' + S.al.level[level] }), eta, unpin };
     });
     // A raion pinned by clicking it on the drilled-in map: its own status row, no separate ETA (the estimate stays
     // oblast-level — a raion is too small to honestly give its own arrival estimate from this data).
@@ -1704,7 +1720,10 @@ MODULES.alerts.render = (body, ctx) => {
     const now = Date.now(), estMap = estimatesByOblast(x, now);
     for (const pe of pinEls) {
       const est = estMap.get(pe.idx);
-      pe.eta.textContent = est ? S.al.eta(est.minLeft, est.maxLeft) + (est.label ? ' — ' + est.label : '') : S.al.etaNone;
+      // Once an oblast's own alert is already active, an incoming estimate is no longer "the alert might start" —
+      // it is a further target that might still be inbound, so the wording says that instead.
+      const etaText = pe.active ? S.al.etaTarget : S.al.eta;
+      pe.eta.textContent = est ? etaText(est.minLeft, est.maxLeft) + (est.label ? ' — ' + est.label : '') : S.al.etaNone;
       pe.eta.classList.toggle('dim', !est);
     }
     const best = soonest(estMap);

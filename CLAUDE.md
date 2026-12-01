@@ -134,9 +134,21 @@ See `CONTRIBUTING.md` → Releases for the authoritative steps. Key points:
 
 ## Current state (as of 2026-12-01)
 
-0.7.0 just shipped (finalized in commit `c2addd9`): Links tiles now own
-their groups independently (in-page editor, no JSON), plus three new
-widgets — Daylight, Bookmarks, RSS reader. `vega-0.7.0.zip` is built.
+0.7.0 shipped (finalized in commit `c2addd9`): Links tiles now own their
+groups independently (in-page editor, no JSON), plus three new widgets —
+Daylight, Bookmarks, RSS reader.
+
+0.7.1 is a bug-fix pass on the air-raid alerts widget's kudyletyt.com
+source: an oblast no longer gets stuck reading "partial" once every one
+of its raions is independently red; raion-level detail is drawn for
+every oblast, not just a pinned one, and the oblast's own shape no
+longer carries a generic "partial" wash; oblast/raion borders stay
+visible even between same-status neighbours, with a pinned one's own
+highlighted border always on top; the arrival-estimate wording
+distinguishes an oblast already under alert ("Target may arrive…") from
+one that is still quiet ("Possible alert…"); "Dim the rest of the map"
+no longer fades an oblast that actually has an active status. No new
+permissions, no data-model changes. `vega-0.7.1.zip` is built.
 
 Next up, per `docs/WIDGETS.md`'s Planned section / Checklist (unscheduled,
 pick based on what the user asks for next): more outage sources, GitHub

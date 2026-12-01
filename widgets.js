@@ -505,6 +505,18 @@ function fitBounds(ids, padding = 18) {
 function raionsInOblast(oblastId, regionOblast) {
   return Object.keys(GEO.RAION_PATHS).filter(rid => regionOblast[rid] === oblastId);
 }
+// A source that only ever reports status at State (oblast) or District (raion) level, never both together, leaves
+// an oblast reading as merely 'partial' even once every single raion inside it is independently red — the true
+// picture only showed up once you pinned it and the raion overlay got drawn. This raises such an oblast's own
+// code to 'red' so the plain, unpinned map already tells the truth. Never touches an existing 'red' (a real
+// State-level row always wins), and a mixed or partly-unknown oblast still reads as 'partial', honestly.
+function upgradeFullyCoveredOblasts(codes, raions, regionOblast) {
+  return codes.map((code, i) => {
+    if (code === 'R') return code;
+    const rids = raionsInOblast(OBLASTS[i].id, regionOblast);
+    return rids.length && rids.every(rid => raions[rid] === 'R') ? 'R' : code;
+  });
+}
 // Compass bearing (0-360, 0 = north) from a to b, and the signed angular gap between two bearings (-180..180).
 function bearingDeg(a, b) {
   const rad = d => d * Math.PI / 180, lat1 = rad(a.lat), lat2 = rad(b.lat), dLon = rad(b.lon - a.lon);
@@ -710,7 +722,7 @@ const out = {
   OBLASTS, OBLAST_BY_ID, CODE_LEVEL, ALERTS_ENDPOINT, ALERTS_SOURCES, KUDYLETYT_ALERTS_ENDPOINT, ALERTS_PINNED_MAX, ALERTS_PLACES_MAX, ALERTS_FRESH_MIN, RAION_PINNED_MAX, THREAT_TYPES, THREAT_SPEEDS,
   parseOblastString, haversineKm, minutesRemaining, nearestPinnedKm, estimateFromEvents, estimateFromManual, tripCompare,
   ALERTS_SPACE, GEO_PATHS: GEO.PATHS, GEO_RAION_PATHS: GEO.RAION_PATHS, GEO_RAION_BBOX: GEO.RAION_BBOX, RAION_NAMES: GEO.RAION_NAMES,
-  projectOblasts, projectPoint, fitBounds, raionsInOblast, bearingDeg, bearingGap, alertsCfg,
+  projectOblasts, projectPoint, fitBounds, raionsInOblast, upgradeFullyCoveredOblasts, bearingDeg, bearingGap, alertsCfg,
   TRACKS_ENDPOINT, TRACK_TYPES, TRACK_SPEEDS, TRACK_CONE_DEG, parseTracks, estimateFromTrack,
   sunTimes, minutesText, daylightCfg,
   flattenBookmarks, searchBookmarks, bookmarksCfg,

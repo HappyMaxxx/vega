@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.1
+
+### Fixed
+- **Air-raid alerts, kudyletyt.com source: an oblast no longer gets stuck reading "partial".** When an oblast's own feed never sends a whole-oblast ("State") row, but every one of its raions is independently red, the oblast itself now reads fully red too — previously this only became visible once you pinned it and the raion overlay was drawn.
+- **Raion-level detail is now drawn for every oblast, not just a pinned one**, and the oblast's own outline no longer carries a generic "partial" wash. A sub-oblast alert is shown only as the specific raion it is in, on the whole map, with no setup needed.
+- **Oblast and raion borders are now always visible**, including between two neighbours that share the same status (previously a coloured shape's border matched its own fill, so e.g. two adjacent fully-red raions shared an invisible seam).
+- **A pinned oblast or raion keeps its own highlighted border on top of the above**, so which ones you're watching stays clear even with several pinned at once.
+- **The arrival estimate reads differently once an oblast's own alert is already active:** "Target may arrive in X–Y min" instead of "Possible alert in X–Y min" (which only makes sense before an alert has started).
+- **"Dim the rest of the map" (*focus*) no longer fades an oblast that actually has an active status** — only genuinely quiet oblasts dim by distance now, so a real alert never reads as "nothing happening" just because it is far from what you are currently watching.
+
 ## 0.7.0
 
 Existing data is kept: every new setting is optional.

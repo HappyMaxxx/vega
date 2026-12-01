@@ -496,16 +496,24 @@ textarea.fi { font: 12px/1.45 var(--mono); resize: vertical; }
 @media (prefers-reduced-motion: reduce) { .al-zoom { transition: none; } }
 .al-o { fill: var(--line2); stroke: var(--bg); stroke-width: 1; cursor: pointer; }
 .al-o:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.al-o.y { fill: var(--yellow); stroke: var(--yellow); }
-.al-o.p { fill: var(--hot); stroke: var(--hot); }
-.al-o.r { fill: var(--red); stroke: var(--red); }
+.al-o.y { fill: var(--yellow); stroke: var(--yellow); stroke-width: 1.5; }
+.al-o.p { fill: var(--hot); stroke: var(--hot); stroke-width: 1.5; }
+.al-o.r { fill: var(--red); stroke: var(--red); stroke-width: 1.5; }
 .al-o.pin { stroke: var(--accent); stroke-width: 2.5; }
 .al-r { fill: transparent; stroke: var(--line2); stroke-width: .6; pointer-events: none; }
 .al-r.pick { cursor: pointer; pointer-events: auto; }
 .al-r:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.al-r.y { fill: var(--yellow); stroke: var(--yellow); }
-.al-r.r { fill: var(--red); stroke: var(--red); }
+.al-r.y { fill: var(--yellow); stroke: var(--yellow); stroke-width: 1.2; }
+.al-r.r { fill: var(--red); stroke: var(--red); stroke-width: 1.2; }
 .al-r.pin { stroke: var(--accent); stroke-width: 2; }
+/* Drawn as a separate pass, on top of every fill: an administrative border that never disappears, even where two
+   same-status neighbours (all of one oblast's raions active at once, say) would otherwise share an invisible seam —
+   a coloured fill's own stroke matches its fill on purpose, to bridge tiny gaps between independently-simplified
+   shapes that do not quite tile, so it cannot double as a border colour too. Purely visual: clicks pass through. */
+.al-ob { fill: none; stroke: var(--bg); stroke-width: 1; pointer-events: none; }
+.al-ob.pin { stroke: var(--accent); stroke-width: 2.5; }
+.al-rb { fill: none; stroke: var(--line2); stroke-width: .6; pointer-events: none; }
+.al-rb.pin { stroke: var(--accent); stroke-width: 2; }
 .al-line { stroke: var(--hot); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .al-info { flex: none; padding: 6px 12px 10px; display: grid; gap: 5px; font-size: 12px; }
 .al-pins { display: grid; gap: 2px 12px; color: var(--dim); }

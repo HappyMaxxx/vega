@@ -1436,6 +1436,21 @@ describe('alerts widget helpers (pure)', () => {
     assert.deepEqual(Wd.raionsInOblast('lviv', lookup), []);
   });
 
+  test('upgradeFullyCoveredOblasts: an oblast reads red once every raion it has geometry for is red, not just "partial"', () => {
+    const lookup = { '107': 'poltava', '108': 'poltava', '42': 'dnipropetrovsk' };
+    const poltavaIdx = Wd.OBLAST_BY_ID['poltava'], dniproIdx = Wd.OBLAST_BY_ID['dnipropetrovsk'];
+    const codes = Wd.OBLASTS.map(() => 'N');
+    codes[poltavaIdx] = 'P'; codes[dniproIdx] = 'P';
+    const up1 = Wd.upgradeFullyCoveredOblasts(codes, { '107': 'R', '108': 'R' }, lookup);
+    assert.equal(up1[poltavaIdx], 'R', 'both of Poltava\'s known raions are red, so the oblast itself reads red');
+    const up2 = Wd.upgradeFullyCoveredOblasts(codes, { '107': 'R', '108': 'Y' }, lookup);
+    assert.equal(up2[poltavaIdx], 'P', 'mixed raion levels do not upgrade — still honestly partial');
+    assert.equal(up2[dniproIdx], 'P', 'no raion data at all for this oblast leaves it untouched');
+    const stateRed = codes.slice(); stateRed[poltavaIdx] = 'R';
+    const up3 = Wd.upgradeFullyCoveredOblasts(stateRed, {}, lookup);
+    assert.equal(up3[poltavaIdx], 'R', 'an existing red code from a real State-level row is never touched');
+  });
+
   test('fitBounds accepts raion region ids too, not just oblast ids', () => {
     const rid = Object.keys(Wd.GEO_RAION_BBOX)[0];
     const [rx0, ry0, rx1, ry1] = Wd.fitBounds([rid], 0);
