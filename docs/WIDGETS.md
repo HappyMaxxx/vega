@@ -279,7 +279,7 @@ Clipboard shelf, habit streaks, world clocks, currency rates, system stats (not 
 - [x] Air-raid alerts: choice of status source (alerts.in.ua or kudyletyt.com) and a real boundary map
 - [x] Air-raid alerts: raion-level drill-down (kudyletyt.com), pinnable on the map or in Configure
 
-**0.7.0 (in progress)**
+**0.7.0**
 - [x] Links: independent link sets per tile, with an in-page editor (no more JSON)
 - [x] Daylight (sunrise, sunset, day length — offline, from a saved location)
 - [x] Bookmarks (browse/search, reusing the command bar's existing permission)

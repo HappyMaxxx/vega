@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.0 (in progress)
+## 0.7.0
 
 Existing data is kept: every new setting is optional.
 
