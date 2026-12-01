@@ -1,0 +1,147 @@
+# VEGA — notes for Claude
+
+VEGA ("Visual Everyday Grid Assistant") is a keyboard-first tiling new-tab
+browser extension (Firefox + Chrome, Manifest V3). Vanilla HTML/CSS/JS, no
+build step, no runtime dependencies. Repo root is this directory.
+
+Read `README.md` (features, permissions table, roadmap), `CONTRIBUTING.md`
+(the rules, verbatim) and `docs/WIDGETS.md` (per-widget spec + the "how a
+widget is built" recipe) before making changes — this file is a map and a
+list of standing constraints, not a replacement for them.
+
+## Working with the user
+
+- The user writes to you in Ukrainian; reply to them in Ukrainian.
+- Everything that ends up in the project — code, comments, commit messages,
+  docs, CHANGELOG entries, release notes — must be in **English**. This is
+  enforced for UI strings by a hygiene test (see Tests below); hold yourself
+  to it for everything else too, even when just relaying a summary back to
+  the user in a chat message (release notes specifically must be in English,
+  not translated for the chat).
+- **Never run `git commit` / `git push` yourself.** Prepare the diff, then
+  give the user the exact command(s) to run. Same for anything else
+  destructive or hard to reverse.
+- **Do not add any permission (manifest `permissions` or
+  `optional_permissions`/`optional_host_permissions`) without telling the
+  user first and getting a decision from them** — e.g. via AskUserQuestion
+  when there's a real design choice (as happened for the RSS reader's host
+  permission). Document every new permission in the README permissions
+  table in the same change.
+- No personal data in the repo (a test enforces this) — defaults, fixtures
+  and examples must be generic, not the user's own data.
+
+## Hard constraints (see CONTRIBUTING.md for the full, authoritative list)
+
+- Vanilla JS only. No frameworks, bundlers, or runtime deps. `index.html`
+  must keep working opened directly as a file, not just as an extension.
+- Manifest V3. The gecko add-on id `vega@happymaxxx.local` must never
+  change. `browser_specific_settings.gecko.data_collection_permissions`
+  must not change without an explicit decision to change it.
+- Hotkeys use `event.code` (physical key), never `event.key` for letters.
+- Full keyboard parity: every mouse action needs a keyboard path.
+- All UI strings live in `strings.js` (`S.*`), nowhere else, and are
+  English only (Cyrillic only where it's functional — parsing keywords,
+  API values, the keyboard-layout map).
+- Data model is additive-only: extend `normalize()` in `state.js`, never
+  drop unknown fields, never change storage keys, never wipe user data.
+- Persistence is `localStorage` only, with one exception: local wallpaper
+  files go in IndexedDB (too large for localStorage).
+- Instant render from local storage on a new tab; no work that delays
+  first paint; respect `prefers-reduced-motion`.
+- Colours come from theme tokens (`themes.css`); literal colours elsewhere
+  are only for user-chosen data (e.g. a link's own colour). Every theme
+  must keep WCAG AA contrast — a test checks it.
+
+## Repo map
+
+| File | What it is |
+| --- | --- |
+| `index.html`, `style.css`, `themes.css`, `theme-boot.js` | the new-tab page shell, styling, theme tokens, FOUC-avoiding theme bootstrap |
+| `app.js` | the bulk of the app: grid rendering, tile lifecycle, command bar, undo, all widget `render()` implementations (`MODULES.<type>.render`) |
+| `grid.js` | grid engine (placement, collision, resize) + `META` (per-widget-type default/min/max size — this is what makes a new widget type auto-register everywhere) |
+| `widgets.js` | **pure** widget logic, DOM-free, Node + browser dual-compatible (`require`/`module.exports`). Parsing, config validation/sanitizing (`*Cfg` functions), merging — anything unit-testable without a DOM goes here. A hygiene test fails if this file touches `document`/`window` or contains Cyrillic. |
+| `strings.js` | every user-visible string (`S.*`), plus `S.mod` (widget type → display name) |
+| `state.js` | storage shape, `normalize()` (migration), load/save |
+| `geo.js` | geography data (oblast/raion boundaries etc. for the alerts widget) |
+| `outage.js` | power-outage schedule sources/parsing |
+| `bgstore.js`, `popup.html/js/css`, `options.html/js` | extension background bits, toolbar popup, options page |
+| `manifest.json` | MV3 manifest — permissions, version |
+| `tests/smoke.js` | the whole test suite (pure-logic tests + jsdom tests + hygiene/contrast/no-personal-data checks) |
+| `docs/WIDGETS.md` | per-widget reference, planned/idea backlog, and the "how a widget is built" recipe |
+| `CHANGELOG.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md` | release notes, user docs, contributor rules, security policy |
+
+### Module system (for adding/changing a widget)
+
+`MODULES.<type>.render(body, ctx)` returns hooks:
+`{ tick, refresh, resize, commit, destroy, enter, configure }`.
+`ctx` provides `it` (the tile), `setStatus(text)`, `setTitle(text)`.
+
+Adding a new widget type is meant to be purely data-driven:
+1. Add `META.<type>` in `grid.js` (`def`/`min`/`max` size).
+2. Add a title in `S.mod` and any `S.<type>` strings block in `strings.js`.
+3. Implement `MODULES.<type>.render` in `app.js`; pure helpers go in
+   `widgets.js`.
+4. Add CSS in `style.css`.
+5. Add tests in `tests/smoke.js` (pure + jsdom).
+6. Move the widget from Planned to Shipped in `docs/WIDGETS.md`, update
+   its table row and the checklist, add a CHANGELOG entry, mention new
+   permissions (if any) in the README permissions table.
+
+No other file needs special-casing per widget type — the add-tile menu,
+command bar `+Add X` entries, and size clamping all read `META`/`S.mod`.
+
+Reusable settings-UI helpers already exist in `app.js`: `cfgModal`, `fld`,
+`mkSel`, `mkChk`, `mkText`, `chkRow`, `listEditor`, `applyCfg(it, ctx, next)`
+(only deletes a cfg key when `next[k] === undefined || next[k] === ''` — an
+explicit `null` is kept, not stripped), and the `h(tag, attrs, ...kids)`
+DOM-builder (attrs: `class`→className, `text`→textContent, `on*`→listener,
+`null`/`false`→skipped, everything else→`setAttribute`).
+
+Host-permission-per-origin pattern (used by weather/rates/outage/daylight/
+RSS): `hasOrigin(origin)` / `ensureOrigin(origin)` in `app.js`, each
+accepting either a single origin string or an array of origins.
+
+## Tests
+
+`npm test` runs `tests/smoke.js` under Node (needs `npm install` once for
+`jsdom`, dev-only). Covers: grid engine, state migration, moves/undo,
+keyboard modes, theme contrast (WCAG AA), widget pure-logic tests, widget
+jsdom behaviour tests, and hygiene checks (no personal data, all-English
+UI strings, `widgets.js` stays DOM-free).
+
+**This sandbox has no `node`/`npm`/`zip` binaries.** Verify changes by
+careful manual review (brace/paren balance, tracing logic by hand against
+existing passing tests) and say so explicitly — do not claim a test run
+happened if it didn't. Release zips are built with Python's built-in
+`zipfile` module as a substitute for `zip`/`web-ext`.
+
+## Releases
+
+See `CONTRIBUTING.md` → Releases for the authoritative steps. Key points:
+- Bump `version` in `manifest.json` for every release — *except* when
+  shipping a version that was set but never actually released before
+  (e.g. 0.7.0 sat as "(in progress)" across several commits; the zip that
+  finalizes it keeps `0.7.0`, no bump needed).
+- Add a `CHANGELOG.md` entry; drop the "(in progress)" marker from the
+  changelog header, `docs/WIDGETS.md`'s checklist header, and the README
+  roadmap bullet once the zip for that version is actually built.
+- Zip contents = exactly the shipped runtime files (see any existing
+  `vega-X.Y.Z.zip` for the canonical list) with `manifest.json` at the zip
+  root, no parent folder, no `.git`, no `tests/`, no docs/changelog/
+  contributing/package files. `*.zip` is gitignored — release zips are
+  never committed.
+- Keep the gecko add-on id and `data_collection_permissions` unchanged.
+
+## Current state (as of 2026-12-01)
+
+0.7.0 just shipped (finalized in commit `c2addd9`): Links tiles now own
+their groups independently (in-page editor, no JSON), plus three new
+widgets — Daylight, Bookmarks, RSS reader. `vega-0.7.0.zip` is built.
+
+Next up, per `docs/WIDGETS.md`'s Planned section / Checklist (unscheduled,
+pick based on what the user asks for next): more outage sources, GitHub
+panel, Calendar (ICS, covers Google Calendar events too), Google Calendar
+and Google Tasks via OAuth, Jira panel, Jira-style tasks, kanban board
+widget, Jira sync, recorded ambient-sound loops, radio/music player,
+wallpaper presets, recent history, quick capture, more integrations
+(GitLab, Linear, Todoist, Notion…).
