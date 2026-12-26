@@ -215,6 +215,10 @@ Where data lives:
 
 Wallpaper files are not part of exports. Move between browsers with **Settings → Export**, then **Import** in the other browser.
 
+## Languages
+
+English, Ukrainian, Spanish, German, French and Portuguese (Brazil). VEGA follows the browser; pick another one in *Settings → Language*. Keys stay the same in every language. Corrections from native speakers are welcome: each language is one file in `locales/`, and a string missing there simply shows in English.
+
 ## Customising
 
 Open settings with `,`: theme, accent colour, weather location, timer lengths, default search engine and wallpaper. Links are edited per tile instead (each Links tile's own *Configure…*). The extension toolbar button opens a small menu with the same Settings entry, and the add-ons page has a *Preferences* button that does the same.
@@ -235,14 +239,15 @@ npm test      # grid engine, data migration, moves and undo, keyboard modes, the
 | `theme-boot.js` | Applies the saved theme before first paint |
 | `themes.css` | All theme colours, the only place with literal colours |
 | `style.css` | Layout and components, derived from theme tokens |
-| `strings.js` | All UI strings (English) |
+| `strings.js` | All UI strings in English, and the choice of language |
+| `locales/` | The same strings in Ukrainian, Spanish, German, French and Portuguese (Brazil), one file each |
 | `grid.js` | Grid engine, pure functions |
 | `state.js` | Defaults, `normalize()`, safe loading and backup |
 | `bgstore.js` | IndexedDB storage for a local wallpaper |
 | `outage.js` | Outage schedule logic (parsing, state, countdown), pure functions |
 | `geo.js` | Simplified Ukraine oblast and raion outlines (© OpenStreetMap contributors, ODbL; raions from kudyletyt.com), pure data |
 | `ics.js` | Calendar files: parsing, repeating events, time zones, pure functions |
-| `lang.js` | Ukrainian words understood in typed input, pure data |
+| `lang.js` | Words of other languages understood in typed input, pure data |
 | `widgets.js` | Settings, formatting and estimates for the 0.5+ widgets, pure functions |
 | `app.js` | Widgets, command bar, hotkeys, rendering |
 | `popup.*`, `options.*` | Toolbar menu and the add-ons Preferences entry |
@@ -267,9 +272,10 @@ See the checklist in [docs/WIDGETS.md](docs/WIDGETS.md#checklist) and the [chang
 - **0.10** Calendar (ICS, Google Calendar through its secret address), tasks with dates, priorities and tags, a task board (shipped).
 - **0.11** GitHub: reviews, your pull requests, your issues, with notifications (shipped).
 - **0.12** Welcome screen with ready-made boards, checked in Firefox, faster start (shipped).
-- **Next** the interface in six languages, then 1.0; live target positions for air-raid alerts, once a source permits reuse.
+- **0.13** The interface in six languages (shipped).
+- **Next** 1.0; live target positions for air-raid alerts, once a source permits reuse.
 - **Ideas** a radio/music player, recorded sound loops.
-- **Later** Google Calendar/Tasks through sign-in, Jira panel, optional AI in the command bar (your own key, stored locally), browser sync, packaging scripts, the interface in six languages (before 1.0), config export/import as a shareable code (your whole setup — workspaces, tile layout, widget settings — packed into one string someone else can paste in to reproduce it exactly, the way CS2 shares a settings/config string).
+- **Later** Google Calendar/Tasks through sign-in, Jira panel, optional AI in the command bar (your own key, stored locally), browser sync, packaging scripts, config export/import as a shareable code (your whole setup — workspaces, tile layout, widget settings — packed into one string someone else can paste in to reproduce it exactly, the way CS2 shares a settings/config string).
 
 ## License
 

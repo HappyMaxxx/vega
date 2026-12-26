@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.0
+
+### Added
+- **Six languages.** The whole interface, the toolbar popup, dates and number formats in English, Ukrainian, Spanish, German, French and Portuguese (Brazil). VEGA starts in the browser's language when it has it. Change it in *Settings → Language* or on the welcome screen.
+- The clock in words, goal ideas, hints, advice in the habit statistics and Ohtani's sheet are translated too. In Ukrainian, regions and districts have their Ukrainian names.
+- New tasks understand the days and priorities of the language in use (`@vie !alta`, `@fr !hoch`). English and Ukrainian words work in every language.
+
+### Changed
+- Your own names (workspaces, tiles, link groups, tasks) are never translated. Only the untouched demo of a first run is.
+
+No new permissions.
+
 ## 0.12.0
 
 ### Added

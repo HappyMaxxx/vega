@@ -39,9 +39,11 @@ list of standing constraints, not a replacement for them.
   must not change without an explicit decision to change it.
 - Hotkeys use `event.code` (physical key), never `event.key` for letters.
 - Full keyboard parity: every mouse action needs a keyboard path.
-- All UI strings live in `strings.js` (`S.*`), nowhere else, and are
-  English only (Cyrillic only where it's functional — parsing keywords,
-  API values, the keyboard-layout map).
+- All UI strings live in `strings.js` (`S.*`, English, the reference) and
+  `locales/{uk,es,de,fr,pt}.js` (the same table), nowhere else. A new or
+  changed string needs all six; a test compares the tables. Outside
+  `locales/uk.js`, Cyrillic only where it's functional — parsing keywords,
+  API values, the keyboard-layout map.
 - Data model is additive-only: extend `normalize()` in `state.js`, never
   drop unknown fields, never change storage keys, never wipe user data.
 - Persistence is `localStorage` only, with one exception: local wallpaper
@@ -66,11 +68,12 @@ list of standing constraints, not a replacement for them.
 | `grid.js` | grid engine (placement, collision, resize) + `META` (per-widget-type default/min/max size — this is what makes a new widget type auto-register everywhere) |
 | `widgets.js` | **pure** widget logic, DOM-free, Node + browser dual-compatible (`require`/`module.exports`). Parsing, config validation/sanitizing (`*Cfg` functions), merging — anything unit-testable without a DOM goes here. A hygiene test fails if this file touches `document`/`window` or contains Cyrillic. |
 | `notices.js` | the notification list and today's habits as elements, shared by the page and the toolbar popup |
-| `strings.js` | every user-visible string (`S.*`), plus `S.mod` (widget type → display name) |
+| `strings.js` | every user-visible string in English (`S.*`), plus `S.mod` (widget type → display name); its end picks the language and lays the locale over English |
+| `locales/*.js` | the same table per language, as a function so only the used one is built; loaded before `strings.js` |
 | `state.js` | storage shape, `normalize()` (migration), load/save |
 | `geo.js` | geography data (oblast/raion boundaries etc. for the alerts widget) |
 | `ics.js` | **pure** calendar-file parser: repeating events, exceptions, time zones |
-| `lang.js` | Ukrainian words understood in typed input (`VEGA.words`); the only place for them outside `outage.js`/`geo.js` |
+| `lang.js` | words of other languages understood in typed input (`VEGA.words`); the only place for them outside `outage.js`/`geo.js` |
 | `outage.js` | power-outage schedule sources/parsing |
 | `bgstore.js`, `popup.html/js/css`, `options.html/js` | extension background bits, toolbar popup, options page |
 | `manifest.json` | MV3 manifest — permissions, version |
@@ -86,7 +89,8 @@ list of standing constraints, not a replacement for them.
 
 Adding a new widget type is meant to be purely data-driven:
 1. Add `META.<type>` in `grid.js` (`def`/`min`/`max` size).
-2. Add a title in `S.mod` and any `S.<type>` strings block in `strings.js`.
+2. Add a title in `S.mod` and any `S.<type>` strings block in `strings.js`,
+   and the same in every `locales/*.js`.
 3. Implement `MODULES.<type>.render` in `app.js`; pure helpers go in
    `widgets.js`.
 4. Add CSS in `style.css`.
@@ -114,8 +118,8 @@ accepting either a single origin string or an array of origins.
 `npm test` runs `tests/smoke.js` under Node (needs `npm install` once for
 `jsdom`, dev-only). Covers: grid engine, state migration, moves/undo,
 keyboard modes, theme contrast (WCAG AA), widget pure-logic tests, widget
-jsdom behaviour tests, and hygiene checks (no personal data, all-English
-UI strings, `widgets.js` stays DOM-free).
+jsdom behaviour tests, and hygiene checks (no personal data, no Cyrillic
+in the English strings, `widgets.js` stays DOM-free).
 
 `node`, `npm` and `zip` are available here (Node 24): run the tests after
 every change and report the real result. If they are ever missing, say so
@@ -216,14 +220,21 @@ notifications for both. No new manifest permission: feeds use the optional
 key `hud.gh.token`, never in `state`, so it is not exported or backed up: keep
 it that way. No new permissions.
 
-0.12.0 is not yet committed: the welcome screen (`openStarters` in `app.js`,
+0.12.0 shipped (commit `8a1b189`): the welcome screen (`openStarters` in `app.js`,
 layouts in `STARTERS` in `widgets.js`). `state.fresh` marks a first run and is
 dropped once it is answered. `h()` flattens nested arrays at any depth.
-No new permissions. `zip/vega-0.12.0.zip` is built.
+No new permissions.
+
+0.13.0 is not yet committed: six languages (`locales/`, chosen at the end of
+`strings.js`; `settings.lang`, '' = the browser's, exposed early by
+`theme-boot.js`). Changing it reloads the page. The demo is stored in English and
+named by `nameDemo` only while `state.fresh`; user data is never translated.
+Typed words per language are in `lang.js`. No new permissions.
+`zip/vega-0.13.0.zip` is built.
 
 The user is holding all versions since 0.7.4 back for one big release: keep
-building them, do not push to publish. Right before 1.0 the whole interface
-gets localized (English, Spanish, Ukrainian and three more languages).
+building them, do not push to publish. Next: store screenshots and description,
+then 1.0.
 
 Next up, per `docs/WIDGETS.md`'s Planned section / Checklist (unscheduled,
 pick based on what the user asks for next): more outage sources, Google Calendar

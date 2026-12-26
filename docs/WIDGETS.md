@@ -336,6 +336,7 @@ Clipboard shelf, an action on the goal map tracked as a habit, system stats (not
 - [x] Calendar (ICS, Google Calendar through its secret address), tasks with dates, priorities, tags and notes, task board (0.10.0)
 - [x] GitHub: reviews, own pull requests with their state, issues, notifications (0.11.0)
 - [x] Welcome screen and ready-made boards (`STARTERS` in `widgets.js`) (0.12.0)
+- [x] The interface in six languages (`locales/`) (0.13.0)
 - [x] Habits: statistics page with charts and advice (0.8.1)
 - [x] Habits (commit-graph history, streaks, several times a day)
 
@@ -356,7 +357,7 @@ Clipboard shelf, an action on the goal map tracked as a habit, system stats (not
 
 ## How a widget is built
 
-1. **Register the size limits** in `META` in `grid.js`: `def`, `min`, `max` as `[w, h]`. Add the title in `strings.js` (`mod.<type>`).
+1. **Register the size limits** in `META` in `grid.js`: `def`, `min`, `max` as `[w, h]`. Add the title in `strings.js` (`mod.<type>`), and every new string in each file of `locales/` too.
 2. **Implement `MODULES.<type>.render(body, ctx)`** in `app.js`. `ctx` gives you `it` (the tile: `id`, `cfg`, size), `setStatus(text|Node)` for the right side of the header, `setTitle(text)` for a custom tile name, and `editing`. Put pure logic (settings validation, formatting, maths) in `widgets.js` so the tests can cover it without a DOM.
    It may return any of these hooks:
 

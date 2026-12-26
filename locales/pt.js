@@ -1,0 +1,245 @@
+/* VEGA in Portuguese (Brazil). The same table as strings.js; anything missing here shows in English. */
+(function (g) {
+'use strict';
+const p = (n, one, many) => Math.abs(n) === 1 ? one : many;
+const days = n => `${n} ${p(n, 'dia', 'dias')}`, weeks = n => `${n} ${p(n, 'semana', 'semanas')}`, tasks = n => `${n} ${p(n, 'tarefa', 'tarefas')}`, habits = n => `${n} ${p(n, 'hábito', 'hábitos')}`;
+const HOURS = ['doze', 'uma', 'duas', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove', 'dez', 'onze'];
+const MIN = { 5: 'cinco', 10: 'dez', 15: 'quinze', 20: 'vinte', 25: 'vinte e cinco', 30: 'meia' };
+const hour = h => h === 0 ? 'meia-noite' : h === 12 ? 'meio-dia' : HOURS[h % 12];
+
+const strings = () => ({
+  lang: 'pt', locale: 'pt-BR',
+  setLang: 'Idioma', langAuto: (name) => `O do navegador (${name})`,
+  units: { h: ' h', m: ' min', hour: 'h', min: 'min', same: 'mesmo horário' },
+  mod: { clock: 'relógio', weather: 'clima', timer: 'foco', tasks: 'tarefas', notes: 'notas', links: 'links', outage: 'cortes de luz', ambient: 'sons', rates: 'cotações', countdown: 'contagem regressiva', worldclock: 'hora mundial', alerts: 'alertas aéreos', daylight: 'luz do dia', bookmarks: 'favoritos', rss: 'leitor RSS', goals: 'mapa de metas', habits: 'hábitos', inbox: 'avisos', board: 'quadro de tarefas', calendar: 'calendário', github: 'GitHub' },
+  addModule: 'Adicionar', moduleWord: 'módulo',
+  close: 'Fechar', cancel: 'Cancelar', save: 'Salvar', undo: 'Desfazer', saved: 'Salvo',
+
+  tileRemoved: 'Bloco removido', tileDelete: 'Excluir bloco', tileMenu: 'Menu do bloco', tileDuplicate: 'Duplicar', tileMoveItem: (name) => `Mover para ${name}`, tileResetSize: 'Restaurar tamanho',
+  tileMoved: (name) => `Bloco movido para “${name}”`, tileMovedFull: (name) => `Bloco movido para “${name}” (no fim, sem espaço livre)`, tileDuplicated: 'Bloco duplicado', tileSizeReset: 'Tamanho restaurado',
+  wsNone: (n) => `Não há espaço ${n}`, tilesPacked: 'Blocos compactados', nothingToUndo: 'Nada para desfazer', moveTileCmd: 'Mover bloco para outro espaço…', moveTileTo: (name) => `Mover bloco para: ${name}`,
+
+  wsLabel: 'Espaços', wsTitle: (n) => `Espaço ${n}`, wsNewTitle: 'Novo espaço', wsDefaultName: 'novo', wsCreated: 'Novo espaço. Aperte A para adicionar um módulo.',
+  wsRenamePrompt: 'Nome do espaço', wsRenameHint: 'clique duplo para renomear', wsNeedOne: 'É preciso ter pelo menos um espaço', wsDeleteConfirm: (name) => `Excluir o espaço “${name}” com seus blocos?`,
+  wsEmptyTitle: 'Este espaço está vazio', wsEmptyHint: 'Adicione um módulo ou aperte A',
+
+  demo: ['trabalho', 'descanso', 'foco'],
+  wl: {
+    title: 'Boas-vindas ao VEGA', text: 'Escolha um ou mais painéis para começar. Tudo neles pode ser movido, alterado ou removido.', addTitle: 'Painéis prontos', addText: 'Cada um vira um novo espaço. Os seus ficam como estão.', menu: 'Painéis prontos…',
+    go: (n) => n > 1 ? `Adicionar ${n} painéis` : 'Adicionar painel', demo: 'Ver a demonstração', done: 'Pronto. Aperte ? para ver todas as teclas', foot: 'A cidade do clima fica nos Ajustes (,). Tudo é guardado só neste navegador.',
+    boards: { work: ['Trabalho', 'Calendário, tarefas, quadro de tarefas e notas'], code: ['Código', 'GitHub, tarefas, timer de foco e links de desenvolvimento'], study: ['Estudos', 'Timer de foco, hábitos, tarefas e sons calmos'], life: ['Vida', 'Metas, hábitos, clima e calendário'], calm: ['Calma', 'Só a hora e alguns links'] },
+  },
+  linkGroups: { code: 'código', docs: 'documentação', learn: 'aprender', tools: 'ferramentas', design: 'design', mail: 'e-mail', files: 'arquivos', social: 'redes', games: 'jogos', reading: 'leitura' },
+
+  modeResize: 'tamanho: h j k l, Esc', modeEdit: 'edição', modeInside: 'dentro: Esc para sair',
+  timerStart: 'iniciar', timerPause: 'pausar', timerReset: 'zerar', timerNext: 'próximo', timerResetTitle: 'Zerar', timerNextTitle: 'Alternar entre foco e pausa', timerFocus: 'foco', timerBreak: 'pausa', pageTitle: 'Início',
+  timerFocusDone: 'Sessão de foco concluída. Hora de uma pausa.', timerBreakDone: 'A pausa acabou.',
+
+  dayPassed: (x) => `${x}% do dia já passou`, wxTitle: 'Clique para atualizar', wxNoData: 'Sem dados do clima', wxRetry: 'Verifique a conexão e clique para tentar de novo', wxFeels: (t, w) => `sensação de ${t}, vento ${w} m/s`, wxStale: ' (antigo)',
+  wx: { clear: 'céu limpo', mostlyClear: 'quase limpo', partly: 'parcialmente nublado', cloudy: 'nublado', fog: 'neblina', drizzle: 'garoa', rain: 'chuva', snow: 'neve', showers: 'pancadas de chuva', snowShowers: 'pancadas de neve', storm: 'tempestade' },
+
+  taskPlaceholder: 'nova tarefa  !alta #etiqueta @sex', taskNew: 'Nova tarefa', taskDone: 'Marcar ou desmarcar', taskDelete: 'Excluir', taskDeleteAria: 'Excluir tarefa', taskAdded: 'Tarefa adicionada',
+  tasksEmpty: 'Nada por enquanto. Adicione uma tarefa acima ou aperte / e escreva “+ texto”.', tasksOpen: (n) => `${n} ${p(n, 'aberta', 'abertas')}`,
+  tk: {
+    pri: 'Prioridade', pris: { low: 'Baixa', '': 'Normal', high: 'Alta' }, due: 'Data', tags: 'Etiquetas', tagsPh: 'trabalho, casa', note: 'Nota', notePh: 'Detalhes, um link, o próximo pequeno passo…', text: 'Tarefa', edit: 'Tarefa', status: 'Status', states: { '': 'A fazer', doing: 'Em andamento', done: 'Feita' },
+    quick: { today: 'Hoje', tomorrow: 'Amanhã', week: 'Em uma semana', none: 'Sem data' }, remove: 'Excluir', removed: 'Tarefa excluída', cleared: (n) => `${n} ${p(n, 'tarefa feita excluída', 'tarefas feitas excluídas')}`, clearDone: 'Excluir todas as feitas', gone: 'Essa tarefa não existe mais',
+    late: (n) => `${days(n)} de atraso`, hasNote: 'tem nota', high: 'prioridade alta', low: 'prioridade baixa',
+    popup: 'Adicionar tarefa: ligar para Ana !alta @sex', added: (t) => `Adicionada: ${t}`,
+    tag: 'Só esta etiqueta', tagPh: 'trabalho', tagNote: 'Vazio mostra todas as tarefas. Com uma etiqueta, as tarefas adicionadas aqui já a recebem.', sort: 'Ordem', sorts: { smart: 'O importante primeiro', added: 'Como foram adicionadas' },
+    boardEmpty: 'Nada aqui', addTo: (c) => `Adicionar em ${c}`, moved: (c) => `Movida para ${c}`,
+  },
+  gh: {
+    parts: { reviews: 'Esperam sua revisão', mine: 'Seus pull requests', issues: 'Atribuído a você' }, short: { reviews: 'a revisar', mine: 'abertos', issues: (n) => p(n, 'issue', 'issues') }, attention: (n) => `${n} ${p(n, 'precisa', 'precisam')} de atenção`,
+    states: { fail: 'Verificações falhando', changes: 'Mudanças pedidas', conflict: 'Conflitos', ready: 'Pronto para o merge', review: 'Aguarda revisão', running: 'Verificações em andamento', passed: 'Verificações aprovadas', open: 'Aberto', draft: 'Rascunho' },
+    none: { reviews: 'Ninguém espera sua revisão.', mine: 'Nenhum pull request aberto.', issues: 'Nada atribuído a você.' }, open: 'Abrir', more: 'Tudo no GitHub', by: (n) => `de ${n}`,
+    start: 'As revisões que esperam por você, seus pull requests e suas issues.', connect: 'Conectar o GitHub', loading: 'Carregando…', refresh: 'Atualizar do GitHub',
+    token: 'Token de acesso', tokenPh: 'github_pat_… ou ghp_…', tokenKept: 'Conectado. Cole um novo token para trocar', connected: (n) => n ? `Conectado como ${n}.` : 'Conectado.', disconnect: 'Desconectar', disconnected: 'Token removido deste navegador', badToken: 'Isso não parece um token do GitHub.',
+    make: 'Criar um token:', fine: 'Fine-grained, somente leitura', classic: 'Classic',
+    help: 'O fine-grained é mais seguro: só pode ler. Ele cobre um único dono (você ou uma organização), e o GitHub não mostra as verificações a ele, então a maioria dos resultados fica desconhecida. Um token classic com o escopo “repo” vê todos os repositórios e verificações, mas também poderia escrever neles.',
+    kept: 'O token fica neste navegador, só é enviado para api.github.com e nunca entra em uma exportação. O VEGA só lê.',
+    show: 'Mostrar', only: 'Só estes', onlyPh: 'dono, dono/repositório', onlyNote: 'Vazio mostra tudo.',
+    errors: { auth: 'O GitHub não aceitou o token. Ele pode ter expirado.', limit: 'O GitHub pede para esperar. Nova tentativa mais tarde.', net: 'Não foi possível acessar o GitHub.' }, retry: 'Tentar de novo', newToken: 'Novo token', partial: 'Este token não vê tudo.',
+    task: 'Adicionar às minhas tarefas (T)', taskText: { reviews: (t) => `Revisar: ${t}`, mine: (t) => t, issues: (t) => t }, taskAlready: 'Já está nas suas tarefas',
+  },
+  ca: {
+    now: 'agora', next: 'A seguir', until: (t) => `até ${t}`, inMin: (n) => n < 1 ? 'agora' : n < 60 ? `em ${n} min` : n < 1440 ? `em ${Math.floor(n / 60)} h${n % 60 ? ` ${n % 60} min` : ''}` : `em ${days(Math.round(n / 1440))}`, allDay: 'o dia todo', join: 'Entrar', open: 'Abrir no calendário', untitled: 'Ocupado',
+    today: 'Hoje', tomorrow: 'Amanhã', free: 'Nada planejado', freeDays: (n) => n === 1 ? 'Nada planejado para este dia.' : `Nada planejado em ${days(n)}.`, prev: 'Mês anterior', nextMonth: 'Próximo mês', count: (n) => `${n} ${p(n, 'item', 'itens')}`, kinds: { task: 'tarefa', goal: 'meta', event: 'contagem' },
+    start: 'Suas tarefas, metas e contagens aparecem aqui por data. Conecte um calendário para ver também os eventos dele.', connect: 'Conectar um calendário', allow: 'Permitir acesso', needAccess: 'O VEGA precisa de permissão para ler estes calendários.', denied: 'Permissão não concedida.',
+    failed: (n) => `Não foi possível atualizar: ${n}.`, retry: 'Tentar de novo', refresh: 'Atualizar calendários',
+    feeds: 'Calendários', feedName: 'Nome (opcional)', feedUrl: 'Endereço do calendário (ICS)', feedUrlPh: 'https://… .ics', badUrl: 'Cada calendário precisa de um endereço que comece com https:// ou webcal://', max: 'No máximo dez calendários.',
+    how: 'Google: configurações da agenda → Integrar agenda → Endereço secreto no formato iCal. Outlook, Apple e Proton: publique ou compartilhe o calendário e copie o link ICS.', secret: 'Esse endereço abre seu calendário para quem o tiver. Ele fica neste navegador e faz parte do arquivo quando você exporta seus dados.',
+    days: 'Dias na lista', mine: 'Mostrar minhas tarefas, metas e contagens', month: 'Mostrar o mês quando houver espaço',
+  },
+  notesPlaceholder: 'notas…', notesLabel: 'Notas', linksEmpty: 'Ainda não há links. Adicione em Configurar…',
+  tileConfigure: 'Configurar…', cmdConfigureTile: 'Configurar o widget selecionado',
+  ou: {
+    status: { on: 'Com luz', off: 'Sem luz', maybe: 'Possível corte', unknown: 'Sem programação' },
+    setupHint: 'Programação dos cortes de luz em todas as regiões da Ucrânia, com contagem regressiva.', setup: 'Configurar', loading: 'Carregando…', fail: 'Não foi possível carregar a programação.', retry: 'Tentar de novo',
+    untilOff: (t) => `Cai em ${t}`, untilOn: (t) => `Volta em ${t}`, untilMaybe: (t) => `Muda em ${t}`,
+    offAt: (at, d) => `Cai às ${at} (em ${d})`, offTomorrowAt: (at, d) => `Cai amanhã às ${at} (em ${d})`, onAt: (at, d) => `Volta às ${at} (em ${d})`, onTomorrowAt: (at, d) => `Volta amanhã às ${at} (em ${d})`,
+    untilAtLeast: (at) => `pelo menos até ${at}`, noMoreToday: 'sem mais cortes previstos hoje', today: 'Hoje', tomorrow: 'Amanhã', none: 'sem cortes', waiting: 'ainda não publicado', noSlots: 'Sem programação para este dia',
+    slotOn: 'Com luz', slotOff: 'Corte', slotMaybe: 'Possível corte', limited: (r) => `${r} (limitado)`, queue: (q) => `Fila ${q}`, groupInt: (q) => `Grupo ${q}`, pasted: 'colado', stalePaste: 'Cole a programação de hoje', offlineTag: 'off-line', updated: (d) => `atualizado há ${d}`, sourceLink: 'bezsvitla.com.ua',
+    title: 'Programação dos cortes', name: 'Nome do bloco', namePh: 'ex.: Casa, Trabalho', source: 'Fonte dos dados', srcBezsvitla: 'bezsvitla.com.ua (todas as regiões da Ucrânia)', srcYasno: 'Yasno (Kyiv, Dnipro)', srcPaste: 'Colar o texto à mão (qualquer região)',
+    allowBezsvitla: 'Permitir acesso a bezsvitla.com.ua', allowYasno: 'Permitir acesso e carregar regiões', denied: 'Permissão não concedida.', loadFail: 'Não foi possível carregar os dados. Verifique a conexão.',
+    region: 'Região / cidade', citySearch: 'Buscar cidade ou comunidade', citySearchPh: 'ex.: Kyiv, Boryspil, Lviv…', citySearchBtn: 'Buscar', citySearchNone: 'Nada encontrado',
+    addressTitle: 'Achar minha fila pelo endereço', addressUnavailable: 'Ainda não há dados de ruas para este lugar. Escolha a fila abaixo.', addressStreet: 'Rua', addressStreetPh: 'Comece a digitar a rua…', addressHouse: 'Prédio', addressHousePick: 'Escolha um prédio…', addressDetected: (q) => `Fila encontrada: ${q}`, addressMulti: (list) => `Várias linhas atendem este prédio (${list.join(', ')}). Escolha a sua:`, addressNotFound: 'Nenhuma fila encontrada para este prédio. Escolha à mão.',
+    queuePick: 'Fila / subfila', queueManual: 'Ou digite', queueManualPh: 'ex.: 3.1 ou 19.1', chooseQueue: 'Escolha uma região e digite a fila (ex.: 3.1).', operator: 'Operadora', groupLabel: 'Fila (grupo)', chooseAll: 'Escolha região, operadora e fila.',
+    pasteLabel: 'Texto da programação', pastePh: 'Cole o texto do bot ou do site da concessionária, por exemplo:\nToday\n00:00 - 08:00\n14:00 - 18:30\nTomorrow\n06:00 - 10:00', meaning: 'Os horários indicados significam', meaningOff: 'sem luz', meaningOn: 'com luz',
+    pasteHelp: 'Cole a programação de hoje (e a de amanhã, se houver). Os horários são de Kyiv. Uma linha com “завтра” ou “tomorrow” começa o dia seguinte; 🔴 ou 🟢 indica o tipo de intervalo.', found: (n, t, tm) => n ? `Intervalos encontrados: ${n} (${t}${tm ? `; amanhã: ${tm}` : ''})` : 'Nenhum intervalo encontrado ainda',
+  },
+
+  palettePlaceholder: 'Links, comandos, “! g busca”, “+ tarefa”', paletteLabel: 'Busca e comandos',
+  cmdWs: (name) => 'Espaço: ' + name, cmdAdd: (name) => 'Adicionar: ' + name, cmdEdit: 'Modo de edição', cmdPack: 'Compactar blocos', cmdTimerToggle: 'Timer: iniciar ou pausar', cmdTimerReset: 'Timer: zerar', cmdNewWs: 'Novo espaço', cmdRenameWs: 'Renomear espaço', cmdDeleteWs: 'Excluir espaço',
+  cmdDeleteTile: 'Excluir o bloco selecionado', cmdDuplicateTile: 'Duplicar o bloco selecionado', cmdResetSize: 'Restaurar tamanho do bloco selecionado', cmdUndo: 'Desfazer', cmdSettings: 'Ajustes e links', cmdHelp: 'Teclas', cmdExport: 'Exportar dados (JSON)', cmdImport: 'Importar dados (JSON)', cmdPerms: 'Permitir abas, favoritos e histórico', cmdTheme: (name) => 'Tema: ' + name,
+  hintExt: 'extensão', addTask: (t) => 'Adicionar tarefa: ' + t, hintTasks: 'tarefas', searchIn: (n, q) => `Buscar em ${n}: ${q}`, openUrl: (q) => 'Abrir ' + q, hintAddr: 'endereço', kindTab: 'aba', kindBookmark: 'favorito', kindHistory: 'histórico',
+  permsGranted: 'Permitido. Abra a busca de novo.', permsDenied: 'Permissão não concedida', permsFail: 'O pedido de permissão falhou', palFoot: [['↑ ↓', 'escolher'], ['Enter', 'executar'], ['Ctrl+Enter', 'nova aba'], ['Esc', 'fechar']], hintSearch: 'buscar', hintKeys: 'teclas',
+
+  helpTitle: 'Teclas', or: ' ou ',
+  helpRows: [
+    [['/', 'Ctrl+K'], 'Buscar links, comandos e abas. “! g texto” busca no Google, “+ texto” adiciona uma tarefa'], [['h j k l', 'setas'], 'Ir para outro bloco'], [['Shift + h j k l'], 'Mover o bloco selecionado'], [['Shift + 1 – 9'], 'Enviar o bloco selecionado para o espaço N'],
+    [['r'], 'Redimensionar: h mais estreito, l mais largo, k mais baixo, j mais alto. Esc para sair'], [['e'], 'Modo de edição: grade, menus dos blocos, escolher grupos de links'], [['m'], 'Menu do bloco selecionado (excluir, duplicar, mover, restaurar tamanho)'],
+    [['Enter'], 'Entrar em um bloco: escrever notas, percorrer tarefas e links com setas ou h j k l. Esc para voltar'], [['e', 'p'], 'Dentro das tarefas: editar, mudar prioridade'], [['n'], 'Avisos: setas movem, Enter abre, D marca como feito, X dispensa'],
+    [['a'], 'Adicionar um módulo'], [['x', 'z'], 'Excluir o bloco selecionado, desfazer (até 20 passos)'], [['1 – 9'], 'Trocar de espaço'], [['F2'], 'Renomear o espaço atual (ou clique duplo)'], [['Space'], 'Iniciar ou pausar o timer com o bloco dele selecionado'], [[','], 'Ajustes, temas, links, exportar e importar'], [['Esc'], 'Fechar uma janela ou sair de um modo'],
+    [['Mouse'], 'Arraste um bloco pelo título e redimensione pelo canto; solte-o sobre um espaço embaixo para movê-lo'],
+  ],
+  helpFoot: 'As teclas são reconhecidas pela posição física, então funcionam em qualquer layout de teclado.',
+  exported: 'hud-home.json salvo', imported: 'Dados importados', importBad: 'Isso não parece um arquivo hud-home.json',
+
+  settingsTitle: 'Ajustes', setWeather: 'Clima', setPlace: 'Cidade (rótulo)', setLat: 'Latitude', setLon: 'Longitude', setTimerSearch: 'Timer e busca', setFocusMin: 'Foco, min', setBreakMin: 'Pausa, min', setEngine: 'Buscador padrão',
+  setBg: 'Fundo', setBgUrl: 'URL de imagem ou vídeo (opcional)', setBgFile: 'Arquivo do disco', bgPick: 'Escolher arquivo…', bgRemoveFile: 'Remover', bgFileNone: 'nenhum', setBgFit: 'Enquadramento', bgFits: { cover: 'Preencher a tela (corta as bordas)', contain: 'Ajustar (sem cortar)', actual: 'Tamanho real' }, setBgSharpen: 'Dar nitidez a imagens ampliadas',
+  bgTooBig: 'O arquivo passa de 300 MB', bgStoreFail: 'Não foi possível salvar o arquivo', bgLoadFail: 'Não foi possível carregar o fundo', bgProbing: 'Verificando…', bgUnknown: 'Não foi possível ler as dimensões',
+  bgInfo: (w, h, sw, sh, scale) => `Origem ${w}×${h}, tela ${sw}×${sh} (pixels físicos). ` + (scale > 1.05 ? `Ampliado ${scale.toFixed(1)}×, então ficará borrado. Use pelo menos ${sw}×${sh}.` : 'A resolução basta: ficará nítido.'),
+  bgVideoFacts: (sec, bytes) => `Vídeo de ${Math.round(sec)} s` + (bytes ? `, ${(bytes / 1048576).toFixed(1)} MB, cerca de ${(bytes * 8 / sec / 1e6).toFixed(1)} Mbit/s.` : '.'), bgHeavy: 'Vídeo 4K pode pesar no processador e na bateria; 1080p costuma bastar.',
+  setCityFind: 'Buscar uma cidade', cityPlaceholder: 'Digite o nome da cidade', citySearch: 'Buscar', cityNone: 'Nada encontrado', cityFail: 'A busca falhou. Verifique a conexão ou digite as coordenadas.', cityDenied: 'Permissão não concedida. Digite as coordenadas.', cityPicked: (n) => `Escolhida: ${n}. Salve para aplicar.`,
+  bgVideoNote: 'O vídeo toca em loop sem som e pausa quando a aba está oculta.', setData: 'Dados', export: 'Exportar', import: 'Importar', resetAll: 'Redefinir tudo', resetConfirm: 'Voltar o layout, as tarefas e os links ao estado inicial?',
+  setAppearance: 'Aparência', accentLow: 'Pouco contraste neste tema', setNewTab: 'Nova aba', setFocusPage: 'Focar a página em vez da barra de endereço', setFocusForget: 'Tirar a aba auxiliar das “fechadas recentemente” (pede a permissão de sessões)', focusNote: 'A nova aba reabre uma vez, então pode piscar. Em troca, as teclas funcionam na hora.',
+  popupOpen: 'Abrir o VEGA', popupSettings: 'Ajustes',
+  setNotify: 'Avisos', notifyKinds: { calendar: 'Eventos do calendário, 10 minutos antes', tasks: 'Tarefas para hoje ou atrasadas', github: 'GitHub: revisões e seus pull requests', habits: 'Hábitos ainda em aberto', goals: 'Datas do mapa de metas', week: 'Resumo da semana', wins: 'Marcos de sequência', events: 'Contagens para hoje e amanhã' },
+  setNotifyHour: 'A noite começa às', notifyHourNote: 'Os hábitos em aberto são avisados a partir desta hora.', setBadge: 'Número no botão da extensão', setTheme: 'Tema', setAccent: 'Cor de destaque', accentAuto: 'Cor do tema', accentReset: 'Restaurar destaque',
+  cf: { configure: (t) => `Configurar: ${t}`, name: 'Nome do bloco', namePh: 'Nome padrão', save: 'Salvar', add: 'Adicionar', remove: 'Remover', left: 'Esquerda', center: 'Centro', right: 'Direita', top: 'Em cima', middle: 'No meio', bottom: 'Embaixo', horizontal: 'Alinhamento horizontal', vertical: 'Alinhamento vertical', on: 'Sim', off: 'Não' },
+  ck: {
+    style: 'Estilo', styles: { standard: 'Padrão', large: 'Grande', minimal: 'Mínimo (só a hora)', stacked: 'Empilhado', analog: 'Analógico', binary: 'Binário', words: 'Por extenso' }, weight: 'Peso da fonte', weights: { light: 'Fina', regular: 'Normal', bold: 'Negrito' },
+    date: 'Data', dates: { long: 'Longa (sexta-feira, 28 de novembro)', short: 'Curta (sex., 28 de nov.)', numeric: 'Numérica (28/11/2025)', none: 'Oculta' },
+    say: (h, m) => !m ? (h % 12 === 0 ? hour(h) : `${hour(h)} ${h % 12 === 1 ? 'hora' : 'horas'}`) : m > 30 ? `${MIN[60 - m]} para ${(h + 1) % 24 === 0 ? 'a ' : (h + 1) % 24 === 12 ? 'o ' : (h + 1) % 12 === 1 ? 'a ' : 'as '}${hour((h + 1) % 24)}` : `${hour(h)} e ${MIN[m]}`,
+    hour12: 'Formato de 12 horas (AM/PM)', seconds: 'Mostrar segundos', progress: 'Mostrar o andamento do dia',
+  },
+  wc: { empty: 'Ainda não há fusos horários. Adicione em Configurar.', zones: 'Fusos horários', zonePh: 'ex.: Asia/Tokyo', labelPh: 'Rótulo (opcional)', badZone: (z) => `“${z}” não é um fuso horário. Use a forma Área/Cidade, ex.: Europe/London.`, max: 'No máximo oito fusos.', offsets: 'Mostrar a diferença para o seu horário', local: 'Mostrar seu horário primeiro', hour12: 'Formato de 12 horas (AM/PM)', seconds: 'Mostrar segundos', yourTime: 'Seu horário', tomorrow: 'amanhã', yesterday: 'ontem' },
+  cd: {
+    empty: 'Nada para esperar ainda. Adicione um evento em Configurar.', events: 'Eventos', eventName: 'Nome', eventDate: 'Data', eventTime: 'Hora (opcional)', yearly: 'Todo ano', detail: 'Detalhe', details: { days: 'Só dias', full: 'Dias, horas e minutos' }, hidePast: 'Ocultar eventos passados', order: 'Ordem', orders: { soonest: 'Mais próximos primeiro', manual: 'Como na lista' }, badEvent: 'Cada evento precisa de um nome e uma data válida.', max: 'No máximo doze eventos.',
+    today: 'hoje', yesterday: 'Ontem', daysAgo: (n) => `${p(n, 'dia', 'dias')} atrás`, daysUnit: (n) => p(n, 'dia', 'dias'), passed: (n) => n === 1 ? 'ontem' : `há ${days(n)}`, left: (d, h, m) => `${d} d ${h} h ${m} min`, leftShort: (h, m, s) => `${h} h ${m} min ${s} s`, passedTimed: 'passou',
+  },
+  fx: {
+    allow: 'Permitir acesso à fonte de cotações', denied: 'Permissão não concedida.', setupHint: 'Cotações de moedas e criptomoedas. Escolha uma fonte para começar.', setup: 'Configurar', loading: 'Carregando…', fail: 'Não foi possível carregar as cotações.', retry: 'Tentar de novo', offline: 'off-line', source: 'Fonte', src: { nbu: 'NBU', mono: 'monobank', crypto: 'Binance' }, srcLong: { nbu: 'Banco Nacional da Ucrânia (cotação oficial)', mono: 'monobank (compra / venda)', crypto: 'Criptomoedas: Binance (compra / venda)' },
+    base: 'Preços em', codes: 'Moedas', codePh: 'ex.: USD', amount: 'Quantidade de cada moeda', decimals: 'Casas decimais', change: 'Mostrar variação (diária; em cripto, 24 h)', badCode: (c) => `“${c}” não está nesta fonte.`, max: 'No máximo oito moedas.', empty: 'Nada para mostrar ainda. Adicione moedas em Configurar.', pickHint: 'Um código de três letras, ex.: USD, EUR, PLN, GBP.',
+    buy: 'Compra', sell: 'Venda', buyHint: 'Preço que o banco ou a corretora paga a você', sellHint: 'Preço que você paga', unit: (u) => `em ${u}`, monoNote: 'Cotações de compra e venda em relação à grívnia, como no painel do banco. Atualizadas no máximo a cada cinco minutos.', coins: 'Criptomoedas', coinPh: 'ex.: BTC', coinHint: 'Siglas como BTC, ETH, SOL, TON. Compra é a melhor oferta de compra; venda, a melhor oferta de venda.', quote: 'Moeda da cotação',
+  },
+  am: {
+    play: 'Tocar', pause: 'Pausar', master: 'Volume', sleepIn: (m) => `Para em ${m} min`, sleep: 'Timer para dormir', sleepOff: 'Não', sleepOpt: (m) => `${m} minutos`, sounds: 'Sons deste bloco', withTimer: 'Tocar enquanto o timer de foco corre', empty: 'Nenhum som escolhido. Escolha alguns em Configurar.', options: 'Opções',
+    names: { rain: 'Chuva', thunder: 'Tempestade', wind: 'Vento na floresta', ocean: 'Oceano', stream: 'Riacho e pássaros', forest: 'Canto de pássaros', fire: 'Lareira', white: 'Ruído branco', pink: 'Ruído rosa', brown: 'Ruído marrom' },
+    credit: { rain: 'Gravação real, CC0, archive.org', thunder: 'Gravação real, domínio público, archive.org', wind: 'Gravação real, CC0, archive.org', ocean: 'Gravação real, CC0, archive.org', stream: 'Gravação real, CC0, archive.org', forest: 'Gravação real, CC0, archive.org', fire: 'Gravação real, CC0, archive.org', white: 'Gerado no navegador', pink: 'Gerado no navegador', brown: 'Gerado no navegador' },
+    blocked: 'Aperte Tocar: o navegador só permite som depois de uma tecla ou um clique.', level: (n) => `Volume: ${n}`, loadFail: 'Não foi possível carregar o som. Verifique a conexão.', streamNote: 'As gravações vêm de archive.org (domínio público ou CC0) só enquanto tocam. Os três ruídos são gerados pelo seu navegador e funcionam off-line.', custom: 'Seus sons', customNote: 'Qualquer link https para um arquivo de áudio ou rádio on-line. O arquivo toca em loop; a rádio apenas continua.', customName: 'Nome', customUrl: 'Endereço https://…', badCustom: 'Cada som precisa de um nome e um endereço que comece com https://',
+  },
+  lc: {
+    groups: 'Grupos', groupName: 'Nome do grupo', layout: 'Disposição', layouts: { columns: 'Colunas', list: 'Uma coluna', chips: 'Chips (compacto)' }, cols: 'Colunas', colsAuto: 'Automático', icons: 'Marca do link', iconsOpt: { dot: 'Ponto colorido', letter: 'Primeira letra', none: 'Nenhuma' }, size: 'Tamanho do texto', sizes: { small: 'Pequeno', normal: 'Normal', large: 'Grande' }, color: 'Cor dos títulos', linkColor: 'Cor dos links', colorAuto: 'Como o tema',
+    colors: { accent: 'Destaque', green: 'Verde', aqua: 'Turquesa', blue: 'Azul', purple: 'Roxo', yellow: 'Amarelo', hot: 'Realce', red: 'Vermelho' }, headers: 'Mostrar títulos dos grupos', newTab: 'Abrir em nova aba', linkName: 'Nome', linkUrl: 'Endereço (https://…)', importGroup: 'Importar um grupo de outro bloco', importBtn: 'Importar',
+  },
+  al: {
+    setupHint: 'Situação dos alertas aéreos em cada região da Ucrânia, de alerts.in.ua.', setup: 'Configurar', pickHint: 'Escolha pelo menos uma região em Configurar.', loading: 'Carregando…', fail: 'Não foi possível carregar os alertas.', retry: 'Tentar de novo', denied: 'Permissão não concedida.', offline: 'off-line',
+    source: 'Fonte', sourceNames: { alertsinua: 'alerts.in.ua (token pessoal, regiões e parciais)', kudyletyt: 'kudyletyt.com (sem token, regiões, parciais e distritos)' }, sourceLabel: { alertsinua: 'alerts.in.ua', kudyletyt: 'kudyletyt.com' }, kudyletytNote: 'Cópia voluntária e independente dos dados oficiais (sem ligação com o VEGA, sem termos de uso publicados). Não precisa de token; também mostra os distritos da região fixada, no mapa e abaixo dele.',
+    updated: (m) => m < 1 ? 'agora mesmo' : `atualizado há ${m} min`, mapLabel: 'Mapa de alertas aéreos da Ucrânia', level: { red: 'Alerta aéreo', yellow: 'Pré-alerta', partial: 'Alerta parcial (parte da região)', none: 'Sem alerta' },
+    eta: (min, max) => `Possível alerta em ${min}–${max} min`, etaNone: 'Sem estimativa no momento.', etaTarget: (min, max) => `O alvo pode chegar em ${min}–${max} min`, disclaimer: 'Estimativa aproximada para planejar, não uma fonte de segurança. Siga sempre o alerta oficial e as sirenes.', mapCredit: 'Mapa: © colaboradores do OpenStreetMap, via geoBoundaries.org (ODbL)', manualNote: (name, m) => `Marcado a partir de ${name} ${m < 1 ? 'agora mesmo' : `há ${m} min`}. É a sua própria estimativa, não uma oficial.`,
+    trip: { comfortable: 'dá tempo', tight: 'em cima da hora', wait: 'não dá tempo', unknown: '—' }, token: 'Token do alerts.in.ua', tokenPh: 'cole seu próprio token', tokenHelp: 'Grátis para uso pessoal. Peça um token em alerts.in.ua/api-request e cole aqui. Ele fica só no seu navegador e só é enviado para alerts.in.ua.',
+    oblasts: 'Regiões para acompanhar (até 6)', focus: 'Escurecer o resto do mapa', raionModeLabel: 'Permitir fixar um distrito com um clique (o kudyletyt.com mostra os distritos de qualquer forma; isto só os torna clicáveis, e a região sai pelo × abaixo do mapa)', raions: 'Fixar distritos (opcional)', raionsHint: 'Fixe uma região acima para escolher os distritos dela aqui.', unpin: (name) => `Parar de acompanhar ${name}`,
+    estimate: 'Estimativa de chegada', threat: 'Tipo de ameaça', threatNames: { drone: 'Drone tipo Shahed', cruise: 'Míssil de cruzeiro', ballistic: 'Míssil balístico' }, speedLabel: (name) => `Velocidade: ${name} (km/h)`, manualFrom: 'Marcar uma ameaça à mão (opcional)', manualNone: 'nenhuma', manualMark: 'Vale para o momento em que você salva',
+    places: 'Lugares para onde você pode ir', placeName: 'Nome', placeMinutes: 'Minutos até lá', badPlace: 'Cada lugar precisa de um nome e um tempo de trajeto maior que zero.', notifyHeading: 'Notificações', notify: 'Avisar quando uma região acompanhada entrar em alerta', sound: 'Também com um som', notifyTitle: 'Alerta aéreo', notifyBody: (name) => `${name} está agora em alerta aéreo.`, autoTag: 'dos dados de alertas', manualTag: 'marcado por você', trackTag: (name) => `de um rastro ao vivo: ${name}`,
+    tracksHeading: 'Rastros ao vivo (opcional, não oficial)', tracksNote: 'Mostra rastros de drones e mísseis do kudyletyt.com, um projeto independente (não é o alerts.in.ua nem tem ligação com o VEGA), reunidos de canais públicos do Telegram. Vem desligado; ao ligar, pede uma permissão própria. Os rastros podem atrasar, estar incompletos ou errados.', tracksUse: 'Mostrar rastros ao vivo no mapa e usá-los na estimativa', tracksSource: 'kudyletyt.com', tracksOffline: 'rastros off-line', trackNames: { drone: 'drone a hélice', jet: 'drone a jato', molnia: 'drone de ataque rápido' }, trackActive: 'ativo', trackEnded: 'visto pela última vez',
+  },
+  dl: { noPlace: 'Nenhum lugar definido. Adicione em Configurar…', place: 'Lugar', sunrise: 'Nascer do sol', sunset: 'Pôr do sol', length: (t) => `${t} de luz`, untilSunrise: (t) => `O sol nasce em ${t}`, untilSunset: (t) => `O sol se põe em ${t}`, over: 'A luz do dia acabou por hoje', polarDay: 'Dia polar: o sol não se põe', polarNight: 'Noite polar: o sol não nasce' },
+  bm: { setupHint: 'Navegue e busque os favoritos do navegador no bloco.', extOnly: 'Os favoritos só funcionam quando o VEGA roda como extensão do navegador.', placeholder: 'Buscar favoritos', refresh: 'Atualizar', limit: 'Quantos mostrar (sem busca)', newTab: 'Abrir em nova aba', none: 'Ainda não há favoritos.', noMatch: (q) => `Nenhum favorito corresponde a “${q}”.`, count: (n) => `${n} ${p(n, 'favorito', 'favoritos')}` },
+  rss: {
+    setupHint: 'Manchetes da sua lista de feeds RSS ou Atom.', setup: 'Configurar', allow: 'Permitir acesso aos seus feeds', needAccess: 'O VEGA precisa de permissão para ler os sites destes feeds.', denied: 'Permissão não concedida.', feeds: 'Feeds', feedHint: 'Qualquer endereço RSS ou Atom. Deixe o nome vazio para usar o título do próprio feed.', feedName: 'Nome (opcional)', feedNamePh: 'ex.: Hacker News', feedUrl: 'Endereço do feed (https://…)', badUrl: 'Cada feed precisa de um endereço que comece com http:// ou https://',
+    limit: 'Quantos mostrar', refresh: 'Atualizar', max: 'No máximo quinze feeds.', loading: 'Carregando…', empty: 'Nada por enquanto.', fail: 'Não foi possível carregar os feeds.', retry: 'Tentar de novo', count: (n) => `${n} ${p(n, 'item', 'itens')}`, justNow: 'agora mesmo', minsAgo: (n) => `há ${n} min`, hoursAgo: (n) => `há ${n} h`, daysAgo: (n) => `há ${n} d`,
+  },
+  hues: { red: 'Vermelho', orange: 'Laranja', yellow: 'Amarelo', pink: 'Rosa', green: 'Verde', purple: 'Roxo', blue: 'Azul', aqua: 'Turquesa' },
+  gm: {
+    title: 'Mapa de metas', board: 'Mapa de metas, 9 por 9', start: 'Uma meta. Oito áreas. Sessenta e quatro pequenas ações.', startBtn: 'Criar meu mapa', example: 'O mapa de Ohtani', exampleBack: 'Voltar ao meu mapa', done: 'Concluir',
+    kind: { goal: 'Meta', area: 'Área', action: 'Ação' }, where: (area, n) => `${area} · ação ${n} de 8`, areaN: (n) => `Área ${n}`, empty: { goal: 'Sua meta', area: 'Área', action: 'Ação' }, titleLabel: { goal: 'Meta', area: 'Nome da área', action: 'Ação' },
+    ask: { goal: 'O que você mais quer?', area: 'Do que esta meta depende?', action: 'O que exatamente você vai fazer?' },
+    hint: {
+      goal: ['Uma meta, tão concreta que o dia em que você a alcançar seja óbvio. Defina uma data.'],
+      area: ['Dê nome ao que sustenta a meta. Misture habilidades com o que é discreto: saúde, pessoas, caráter. Ohtani dedicou uma área inteira à sorte.'],
+      action: ['Pequena o bastante para fazer nesta semana.', 'Coloque um número: “correr 3 vezes por semana”, não “correr mais”.', 'Ligue a um momento: “depois do café, 10 páginas”.', 'Algo que ninguém possa impedir você de fazer.', 'O que faria todo dia quem já alcançou esta meta?', 'Parar de fazer algo também é uma ação.', 'O que você vem adiando aqui?', 'Aquela que deixaria as outras sete mais fáceis.'],
+    },
+    ideasArea: 'Ideias, clique para usar uma', ideasFor: (area) => `Ideias para ${area}`, steps: ['Meta', 'Áreas', 'Ações', 'Faça'],
+    stepText: { 1: 'Comece pelo centro: escreva uma meta.', 2: (n) => `Dê nome às oito áreas em volta. Até agora, ${n} de 8.`, 3: (n) => `Dê pequenas ações a cada área. Até agora, ${n} de 64. Não precisa de todas para começar.`, 4: (d, t) => `Escolha algumas e comece. ${d} de ${t} feitas, e cada uma ilumina o mapa.`, 5: 'Todas as ações estão feitas. Hora de uma meta maior?' },
+    status: 'Status', states: { '': 'A fazer', doing: 'Em andamento', done: 'Feita' }, track: 'Acompanhar como hábito', trackNote: 'Marque dia a dia e veja a semana no mapa.', tracked: 'Acompanhada como hábito', markToday: 'Marcar hoje', doneToday: 'Feito hoje', untrack: 'Parar de acompanhar', untrackNote: 'O hábito continua no bloco dele.', trackedIn: 'Adicionado aos seus hábitos',
+    due: 'Data', note: 'Nota', notePh: 'Por que importa, como você vai fazer, o que ajuda…', color: 'Cor', clear: 'Limpar célula', cleared: 'Célula limpa', fill: 'Preencher ações', tileName: 'Nome do bloco', view: 'No bloco', views: { map: 'Mapa inteiro (9 × 9)', areas: 'Só áreas (3 × 3)' },
+    dueIn: (n) => n === 0 ? 'hoje' : n === 1 ? 'amanhã' : n > 1 ? `em ${days(n)}` : `${days(-n)} de atraso`, progress: (d, t) => `${d} de ${t} feitas`, tipKeys: { goal: 'Enter para editar', area: 'Enter para editar', action: 'Enter para editar · Space muda o status' }, tipEmpty: 'Vazia. Enter ou clique para preencher.',
+    keys: [['← ↑ ↓ →', 'mover'], ['texto', 'escrever'], ['Enter', 'editar, depois a próxima'], ['Space', 'status'], ['Del', 'limpar']], has: { note: 'tem nota', due: 'para' },
+    ideas: [
+      { name: 'Saúde', words: ['saúde', 'saude', 'corpo', 'esporte', 'física', 'fisica', 'sono', 'energia', 'treino'], acts: ['Dormir 8 horas', 'Treinar 3 vezes por semana', 'Andar 8.000 passos', 'Beber 2 litros de água', 'Alongar 10 minutos', 'Sem telas depois das 23:00', 'Cozinhar 5 vezes por semana', 'Check-up anual'] },
+      { name: 'Habilidades', words: ['habilidade', 'aprend', 'estudo', 'inglês', 'ingles', 'conhecimento', 'técnica', 'tecnica'], acts: ['Praticar 30 minutos por dia', 'Terminar um curso', 'Fazer um projeto pequeno', 'Pedir opinião toda semana', 'Ler 10 páginas por dia', 'Ensinar isso a alguém', 'Observar um especialista de perto', 'Manter uma lista de erros'] },
+      { name: 'Mente', words: ['mente', 'mental', 'mentalidade', 'foco', 'concentração', 'concentracao', 'confiança'], acts: ['Escrever 3 linhas toda noite', 'Respirar antes de reagir', 'Meditar 10 minutos', 'O mais difícil primeiro', 'Rever a semana no domingo', 'Celular em outro cômodo', 'Comemorar pequenas vitórias', 'Não seguir cada humor'] },
+      { name: 'Pessoas', words: ['pessoa', 'família', 'familia', 'amig', 'equipe', 'relação', 'relacionamento', 'time'], acts: ['Ligar para os pais toda semana', 'Ver um amigo 2 vezes por mês', 'Encontrar um mentor', 'Agradecer em voz alta', 'Ouvir sem o celular', 'Conhecer alguém novo por mês', 'Ajudar antes que peçam', 'Lembrar dos aniversários'] },
+      { name: 'Rotina', words: ['rotina', 'disciplina', 'hábito', 'habito', 'tempo', 'organização', 'ordem'], acts: ['Planejar o amanhã à noite', 'Acordar no mesmo horário', 'Duas horas de trabalho profundo', 'Uma noite livre por semana', 'E-mail uma vez por dia', 'Arrumar a mesa toda noite', 'Dizer não uma vez por semana', 'Revisão de sexta-feira'] },
+      { name: 'Dinheiro', words: ['dinheiro', 'finanças', 'financas', 'trabalho', 'carreira', 'renda', 'poupança'], acts: ['Guardar 10% da renda', 'Anotar gastos toda semana', 'Reserva de três meses', 'Cancelar assinaturas sem uso', 'Atualizar o currículo', 'Pedir um aumento', 'Um projeto próprio', 'Ler um livro sobre finanças'] },
+      { name: 'Caráter', words: ['caráter', 'carater', 'valores', 'personalidade'], acts: ['Cumprir cada promessa', 'Chegar cinco minutos antes', 'Admitir erros rápido', 'Ser gentil com todos', 'Terminar o que começo', 'Hoje sem reclamar', 'Dar crédito aos outros', 'Ser alguém de confiança'] },
+      { name: 'Sorte', words: ['sorte', 'fortuna', 'oportunidade'], acts: ['Cumprimentar primeiro', 'Recolher lixo', 'Limpar meu quarto', 'Cuidar das minhas coisas', 'Ler livros', 'Pensar positivo', 'Aceitar um convite', 'Ser alguém por quem torcem'] },
+    ],
+    ohtani: {
+      about: 'Shohei Ohtani preencheu esta folha aos dezesseis anos, no primeiro ano do ensino médio. Percorra-a para ler cada célula.', luck: 'Sua ideia mais famosa: a sorte também se trabalha, cumprimentando, recolhendo lixo e com o quarto limpo.', goal: 'Primeira escolha do draft de 8 times',
+      areas: [
+        ['Corpo', ['Cuidar do corpo', 'Vitaminas e suplementos', 'Agachamento frontal 90 kg', 'Flexibilidade', 'Agachamento 130 kg', 'Resistência', 'Amplitude de movimento', 'Comer: 7 tigelas à noite, 3 de manhã']],
+        ['Controle', ['Melhor passada', 'Tronco mais forte', 'Manter o eixo', 'Ponto de soltura estável', 'Afastar a ansiedade', 'Pernas mais fortes', 'Não abrir cedo demais', 'Controlar a mente']],
+        ['Efeito', ['Criar ângulo', 'Bater na bola por cima', 'Punhos mais fortes', 'Ficar solto', 'Conduzir com as pernas', 'Soltar à frente', 'Mais rotação', 'Amplitude de movimento']],
+        ['Mente', ['Objetivos claros', 'Nem euforia nem desânimo', 'Cabeça fria, coração quente', 'Forte no aperto', 'Não seguir o humor', 'Sem altos e baixos', 'Fome de vencer', 'Cuidar dos companheiros']],
+        ['Velocidade 160 km/h', ['Girar sobre o eixo', 'Pernas mais fortes', 'Ganhar peso', 'Tronco mais forte', 'Ombros mais fortes', 'Amplitude de movimento', 'Arremessos longos', 'Mais arremessos']],
+        ['Caráter', ['Sensibilidade', 'Ser alguém querido', 'Pensar adiante', 'Consideração', 'Gratidão', 'Boas maneiras', 'Ser alguém de confiança', 'Não desistir']],
+        ['Sorte', ['Cumprimentar as pessoas', 'Recolher lixo', 'Limpar o quarto', 'Cuidar do equipamento', 'Respeitar os árbitros', 'Pensar positivo', 'Ser alguém por quem torcem', 'Ler livros']],
+        ['Bolas com efeito', ['Mais strikes', 'Aperfeiçoar a forkball', 'Slider mais afiada', 'Curva lenta com queda', 'Arremesso decisivo contra canhotos', 'Mesma forma da bola rápida', 'Controle do strike à bola', 'Imaginar a profundidade']],
+      ],
+    },
+  },
+  nt: {
+    title: 'Avisos', today: 'Hoje', bell: (n) => n ? `Avisos, ${n} ${p(n, 'novo', 'novos')} (N)` : 'Avisos (N)', none: 'Tudo em dia. Nada precisa de você agora.', free: 'Nada planejado para hoje.', mark: 'Feito', markHint: 'Marcar como feito (D)', clear: 'Dispensar', clearHint: 'Dispensar (X)', clearAll: 'Dispensar tudo', cleared: 'Avisos dispensados', settings: 'Ajustes de avisos', start: 'Tarefas, eventos, hábitos e datas de metas aparecem aqui quando precisam de você.',
+    text: {
+      must: (f) => [f.name, `${f.got} de ${f.plan} nesta semana. ${f.need === 1 ? 'Hoje é a última chance' : `Faltam ${f.need} e restam ${days(f.left)}`}, então hoje conta.`],
+      risk: (f) => [`Mantenha a sequência: ${f.name}`, `Sequência de ${f.unit === 'week' ? weeks(f.n) : days(f.n)}, e hoje ainda está em aberto.`],
+      open: (f) => [f.one ? `Ainda em aberto: ${f.names[0]}` : `${habits(f.names.length)} ainda em aberto`, f.one ? 'Ainda dá tempo hoje.' : f.names.join(', ')],
+      win: (f) => [`${f.unit === 'week' ? weeks(f.n) : days(f.n)}: ${f.name}`, 'Em sequência, sem falhar. Ótimo trabalho.'],
+      meet: (f) => [f.text || 'Ocupado', [f.mins > 0 ? `Começa em ${f.mins} min` : 'Acabou de começar', f.place].filter(Boolean).join(' · ')],
+      ghreview: (f) => [f.text, `Espera sua revisão · ${f.repo} #${f.n}${f.by ? ` de ${f.by}` : ''}`], ghmany: (f) => [`${f.n} pull requests esperam sua revisão`, f.names.join(', ') + '…'],
+      ghmine: (f) => [f.text, `${{ fail: 'Verificações falhando', changes: 'Mudanças pedidas', conflict: 'Tem conflitos', ready: 'Aprovado e pronto para o merge' }[f.state]} · ${f.repo} #${f.n}`],
+      task: (f) => [f.text, f.days ? `Tarefa: ${days(-f.days)} de atraso.` : 'Tarefa: para hoje.'], tasks: (f) => [`${tasks(f.n)} ${p(f.n, 'espera', 'esperam')} por você${f.late ? `, ${f.late} com atraso` : ''}`, f.names.join(', ') + '…'],
+      late: (f) => [f.text, `Mapa de metas: ${days(-f.days)} de atraso. Faça ou escolha uma nova data.`], today: (f) => [f.text, 'Mapa de metas: hoje é o dia.'], soon: (f) => [f.text, `Mapa de metas: ${f.days === 1 ? 'amanhã' : `em ${days(f.days)}`}.`],
+      event: (f) => [f.text || 'Contagem regressiva', (f.days ? 'Amanhã' : 'Hoje') + (f.time ? ` às ${f.time}` : '')], week: (f) => ['Sua semana', [f.of ? `${f.done} de ${habits(f.of)} cumpridos` : '', f.finished ? `${f.finished} ${p(f.finished, 'ação concluída', 'ações concluídas')}` : ''].filter(Boolean).join(', ') + '.'],
+    },
+  },
+  rv: {
+    title: 'Resumo da semana', short: 'Resumo', prev: 'Semana anterior', next: 'Próxima semana', kept: (d, n) => `${d} de ${n} cumpridos`, noWeek: 'Nada foi acompanhado nessa semana.', before: 'em relação à semana anterior', habits: 'Dia a dia', wins: 'Foi bem', slips: 'Escorregou', noWins: 'Sem uma vitória clara nesta semana. Na próxima, uma pequena já conta.', noSlips: 'Nada escorregou.', all: 'todas as vezes', up: (x) => `${x}, em alta`, down: (x) => `${x}, em queda`,
+    focus: 'Uma coisa para a próxima semana', noFocus: 'Continue exatamente assim.', goals: 'Mapa de metas', finished: 'Concluído', next7: 'Em breve', noGoals: 'Sem ações concluídas nem datas próximas.', states: { done: 'feito', miss: 'perdido', off: 'folga', open: 'em aberto', free: 'não era dia', '': 'não conta' }, stats: 'Todas as estatísticas',
+  },
+  hb: {
+    when: 'Com que frequência', daily: 'Todo dia', workdays: 'Dias úteis', per: (n) => n === 1 ? 'Uma vez por semana' : `${n} vezes por semana`, custom: 'Dias escolhidos…', dayInitials: ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'], span: (n, unit) => unit === 'week' ? weeks(n) : days(n), week: (d, t) => `${d} de ${t} nesta semana`, rest: 'folga',
+    start: 'Coisas pequenas, todo dia. Escolha uma para começar.', own: 'A minha…', habits: 'Hábitos', name: 'Hábito', namePh: 'ex.: Ler 10 páginas', target: 'Vezes por dia', color: 'Cor', hint: 'Vezes por dia: 1 para um simples sim ou não; mais para o que se conta, como copos de água.', ideas: ['Ler 10 páginas', 'Exercício', 'Beber água', 'Dormir antes da meia-noite', 'Praticar um idioma', 'Caminhar'],
+    today: (d, t) => `${d}/${t} hoje`, noStreak: 'comece hoje', stats: (best, total) => `recorde ${best} · total ${total}`, mark: (name, day, n, t) => `${name}, ${day}: ${t > 1 ? `${n} de ${t}` : n ? 'feito' : 'não feito'}`, tip: (n, t) => t > 1 ? `${n} de ${t}` : n ? 'Feito' : 'Não feito', forGoal: (t) => `Para sua meta: ${t}`, tipKeys: 'Clique para mudar', tipKbd: '← → outros dias · Space marca · S estatísticas', removed: 'Hábito removido',
+    stat: {
+      menu: 'Estatísticas', title: 'Estatísticas dos hábitos', all: 'Todos os hábitos', filter: 'Hábito', range: 'Período', ranges: { 8: '8 semanas', 26: '6 meses', 52: 'Um ano' }, points: (n) => `${n > 0 ? '+' : n < 0 ? '−' : '±'}${Math.abs(n)} p.p.`, before: 'em relação ao período anterior', noBefore: 'ainda sem período anterior',
+      completion: 'Cumprimento', perfect: 'Dias perfeitos', perfectNote: 'todos os hábitos feitos', ofDays: (n) => `de ${days(n)}`, streak: 'Sequência atual', longestNow: 'Maior sequência agora', best: 'Melhor sequência', bestNote: 'de todos os tempos', checks: 'Dias cumpridos', checksAll: 'Hábitos cumpridos', times: (n) => `de ${n} possíveis`,
+      byWeek: 'Cumprimento por semana', byDay: 'Por dia da semana', whichDays: 'Quais dias você escolhe', byHabit: 'Hábito por hábito', runs: 'Maiores sequências', year: 'Último ano', advice: 'O que chama atenção', week: (d) => `Semana de ${d}`, done: (d, n) => `${d} de ${n} feitos`, noData: 'Nada para contar aqui', noRuns: 'Ainda sem sequências', weekdays: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'], weekdaysLong: ['As segundas', 'As terças', 'As quartas', 'As quintas', 'As sextas', 'Os sábados', 'Os domingos'],
+      table: 'Mostrar os números', colPeriod: 'Período', colDone: 'Feito', colRate: 'Cumprimento', now: 'agora', less: 'menos', more: 'mais', how: 'Um hábito conta a partir do primeiro dia marcado. Hoje conta depois de feito; dias de folga não contam. Padrões só aparecem quando o acaso dificilmente os explica.',
+      tips: {
+        risk: (f) => [`Mantenha a sequência: ${f.name}`, `Já são ${f.run}, e hoje ainda está em aberto. A menor versão também conta.`], many: (f) => ['Menos de cada vez', `${habits(f.n)}, ${f.rate} no total. Escolha os três mais importantes e deixe o resto descansar um mês.`], twice: (f) => [`Não uma terceira vez: ${f.name}`, 'Duas falhas seguidas. Uma não é nada, várias viram o novo hábito. Dedique dois minutos a isso hoje.'],
+        drop: (f) => [`Em queda: ${f.name}`, `${f.now} nas últimas duas semanas, ${f.was} nas quatro anteriores. O que mudou? Passe para outro horário ou diminua por um tempo.`], partial: (f) => [`Baixe a barra: ${f.name}`, `Você costuma chegar a ${f.usual} de ${f.target}. Defina a meta em ${f.usual}, vença por duas semanas e depois aumente.`], plan: (f) => [`Um plano melhor: ${f.name}`, `Você faz isso com constância umas ${f.often} vezes por semana. Faça disso o plano e deixará de parecer fracasso.`],
+        low: (f) => [`Diminua: ${f.name}`, `${f.rate} em oito semanas. Reduza até ficar difícil dizer não: uma página, cinco minutos, um copo.`], near: (f) => [`Recorde à vista: ${f.name}`, `Mais ${f.run} e seu recorde (${f.best}) cai.`], weekday: (f) => [`${f.day} são difíceis: ${f.name}`, `${f.rate} nesse dia, ${f.rest} nos outros. Planeje uma versão mais fácil para esse dia.`],
+        record: (f) => [`Melhor sequência: ${f.name}`, `Já são ${f.run}, mais do que nunca.`], pair: (f) => [`${f.name} e ${f.other} andam juntos`, `O segundo sai em ${f.withIt} dos dias com o primeiro e em ${f.without} dos dias sem ele. Tente fazer um logo após o outro.`], rise: (f) => [`Em alta: ${f.name}`, `${f.now} nas últimas duas semanas, antes ${f.was}. Seja o que for que você mudou, mantenha.`],
+        steady: (f) => [`Já anda sozinho: ${f.name}`, `${f.rate} em oito semanas. Dá para subir um pouco a meta ou somar algo novo ao lado.`], begin: (f) => [`Comece hoje: ${f.name}`, 'Nenhuma marca ainda. Ligue a algo que você já faz, como o primeiro café.'], quiet: (f) => f.early ? ['Ainda é cedo', 'Dê umas duas semanas. Padrões precisam de tempo.'] : ['Firme e tranquilo', 'Nada fora do comum agora. Continue assim.'],
+      },
+    },
+  },
+  setLinkTheme: 'Cores dos pontos conforme o tema', themes: { paper: 'Paper (claro)' },
+});
+const out = { name: 'Português (Brasil)', strings };
+((g.VEGA = g.VEGA || {}).locales = g.VEGA.locales || {}).pt = out;
+if (typeof module !== 'undefined' && module.exports) module.exports = out;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

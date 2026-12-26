@@ -1,9 +1,12 @@
-/* VEGA UI strings (English). Every user-visible string lives here so other languages can be added
-   later by swapping this object. Functions take parameters. */
+/* VEGA UI strings. The English ones live here and are the reference; each file in locales/ holds the same table in another
+   language and is laid over it, so a string that is not translated yet shows in English. Functions take parameters. */
 (function (g) {
 'use strict';
 const S = {
   lang: 'en', locale: 'en-GB',
+  setLang: 'Language', langAuto: (name) => `Same as the browser (${name})`,
+  // short units, and names of Ukrainian regions and districts where a language has its own for them
+  units: { h: 'h', m: 'm', hour: 'h', min: 'min', same: 'same time' }, places: {}, raions: {},
 
   // modules
   mod: { clock: 'clock', weather: 'weather', timer: 'focus', tasks: 'tasks', notes: 'notes', links: 'links', outage: 'outages', ambient: 'sounds', rates: 'rates', countdown: 'countdown', worldclock: 'world clocks', alerts: 'alerts', daylight: 'daylight', bookmarks: 'bookmarks', rss: 'RSS reader', goals: 'goal map', habits: 'habits', inbox: 'notifications', board: 'task board', calendar: 'calendar', github: 'GitHub' },
@@ -20,7 +23,6 @@ const S = {
   tileDuplicate: 'Duplicate',
   tileMoveItem: (name) => `Move to ${name}`,
   tileResetSize: 'Reset size',
-  tileMoveTo: 'Move to workspace',
   tileMoved: (name) => `Tile moved to "${name}"`,
   tileMovedFull: (name) => `Tile moved to "${name}" (placed below, no free slot)`,
   tileDuplicated: 'Tile duplicated',
@@ -42,6 +44,7 @@ const S = {
   wsEmptyHint: 'Add a module, or press A',
 
   // first run and ready-made boards
+  demo: ['work', 'chill', 'focus'],
   wl: {
     title: 'Welcome to VEGA', text: 'Pick one or more boards to start with. Everything on them can be moved, resized or removed later.', addTitle: 'Ready-made boards', addText: 'Each one becomes a new workspace. Your own boards stay as they are.', menu: 'Ready-made boards…',
     go: (n) => n > 1 ? `Add ${n} boards` : 'Add board', demo: 'Look at the demo boards', done: 'Ready. Press ? for every shortcut.', foot: 'Set your city for the weather in Settings (,). Everything stays in this browser.',
@@ -77,8 +80,8 @@ const S = {
     quick: { today: 'Today', tomorrow: 'Tomorrow', week: 'In a week', none: 'No date' }, remove: 'Delete', removed: 'Task deleted', cleared: (n) => `${n} done ${n === 1 ? 'task' : 'tasks'} deleted`, clearDone: 'Delete all done', gone: 'This task no longer exists',
     late: (n) => n === 1 ? '1 day late' : `${n} days late`, hasNote: 'has a note', high: 'high priority', low: 'low priority',
     popup: 'Add a task: call Ann !high @fri', added: (t) => `Added: ${t}`,
-    tag: 'Only this tag', tagNote: 'Leave empty for every task. With a tag, new tasks added here get it by themselves.', sort: 'Order', sorts: { smart: 'What matters first', added: 'As added' },
-    boardEmpty: 'Nothing here', addTo: (c) => `Add to ${c}`, moved: (c) => `Moved to ${c}`, boardKeys: 'Arrows walk the board, Shift + arrows move the card, Space moves it on, Enter opens it, I adds',
+    tag: 'Only this tag', tagPh: 'work', tagNote: 'Leave empty for every task. With a tag, new tasks added here get it by themselves.', sort: 'Order', sorts: { smart: 'What matters first', added: 'As added' },
+    boardEmpty: 'Nothing here', addTo: (c) => `Add to ${c}`, moved: (c) => `Moved to ${c}`,
   },
   gh: {
     parts: { reviews: 'Waiting for your review', mine: 'Your pull requests', issues: 'Assigned to you' }, short: { reviews: 'to review', mine: 'open', issues: (n) => n === 1 ? 'issue' : 'issues' }, attention: (n) => n === 1 ? '1 needs you' : `${n} need you`,
@@ -104,8 +107,7 @@ const S = {
   },
   notesPlaceholder: 'notes…', notesLabel: 'Notes',
   linksEmpty: 'No links here yet. Add some in Configure…',
-  // outages (UI namespace `S.ou`, plus legacy keys kept for compatibility)
-  // outages (Ukrainian UI namespace `S.ou`, plus legacy keys kept for compatibility)
+  // power outages
   tileConfigure: 'Configure…', cmdConfigureTile: 'Configure selected widget',
   ou: {
     status: { on: 'Power on', off: 'Power off', maybe: 'Outage possible', unknown: 'No schedule' },
@@ -131,6 +133,7 @@ const S = {
     slotOn: 'Power on',
     slotOff: 'Outage',
     slotMaybe: 'Outage possible',
+    limited: (r) => `${r} (limited)`,
     queue: (q) => `Queue ${q}`,
     groupInt: (q) => `Group ${q}`,
     pasted: 'pasted',
@@ -178,23 +181,6 @@ const S = {
     pasteHelp: 'Paste today\'s schedule (and tomorrow\'s, if any). Times are Kyiv time. A line with "tomorrow" starts the next day; 🔴 or 🟢 hints at the interval type.',
     found: (n, t, tm) => n ? `Intervals found: ${n} (${t}${tm ? `; tomorrow: ${tm}` : ''})` : 'No time intervals found yet',
   },
-  outage: { on: 'Power on', off: 'Power off', maybe: 'Outage possible', unknown: 'No schedule' },
-  outageSetupHint: 'Show when the power is on and when it goes off.', outageSetup: 'Set up',
-  outageLoading: 'Loading…', outageFail: 'Could not load the schedule.', outageRetry: 'Retry',
-  outageBack: (at, d) => `back at ${at}, in ${d}`, outageBackTomorrow: (at, d) => `back tomorrow at ${at}, in ${d}`,
-  outageUntilAtLeast: (at) => `until at least ${at}`,
-  outageNext: (at, d) => `next outage ${at}, in ${d}`, outageNextTomorrow: (at, d) => `next outage tomorrow ${at}, in ${d}`,
-  outageNoMore: 'no more outages planned today',
-  outageToday: 'Today', outageTomorrow: 'Tomorrow', outageNone: 'no outages', outageWaiting: 'not published yet',
-  outageGroup: (g) => `group ${g}`, outagePasted: 'pasted', outageStale: 'Paste today\'s schedule', outageUpdated: (d) => `updated ${d} ago`,
-  outageTitle: 'Outage schedule', outageSource: 'Source', outageSrcYasno: 'Yasno (Kyiv, Dnipro): automatic', outageSrcPaste: 'Paste a schedule (any region)',
-  outageLoadRegions: 'Allow and load regions', outageRegion: 'Region', outageOperator: 'Operator', outageGroupLabel: 'Group (queue)',
-  outageDenied: 'Permission was not granted.', outageRegionsFail: 'Could not load the list. Check your connection.',
-  outagePasteLabel: 'Schedule text', outagePastePlaceholder: 'Paste the text from your bot or the operator site, for example:\nToday\n00:00 - 08:00\n14:00 - 18:30\nTomorrow\n06:00 - 10:00',
-  outageMeaning: 'The times are', outageMeaningOff: 'outages', outageMeaningOn: 'power on',
-  outagePasteHelp: 'Paste today\'s schedule (and tomorrow\'s if you have it). Times are Kyiv time. Lines with "tomorrow" start the next day; 🔴 or 🟢 mark outage or power lines.',
-  outageFound: (n, t, tm) => n ? `Found ${n} time range${n === 1 ? '' : 's'}: ${t}${tm ? `; tomorrow ${tm}` : ''}` : 'No times found yet',
-  outageChooseAll: 'Choose a region, operator and group first.',
 
   // palette
   palettePlaceholder: 'Links, commands, "! g query", "+ task"', paletteLabel: 'Search and commands',
@@ -282,6 +268,7 @@ const S = {
     style: 'Style', styles: { standard: 'Standard', large: 'Large', minimal: 'Minimal (time only)', stacked: 'Stacked', analog: 'Analog', binary: 'Binary', words: 'Words' },
     weight: 'Font weight', weights: { light: 'Light', regular: 'Regular', bold: 'Bold' },
     date: 'Date', dates: { long: 'Long (Friday 28 November)', short: 'Short (Fri 28 Nov)', numeric: 'Numeric (28/11/2025)', none: 'Hidden' },
+    say: null,                                                             // the time in words: (hour 0–23, minutes in fives) => text; English is in widgets.js
     hour12: '12-hour time (AM/PM)', seconds: 'Show seconds', progress: 'Show the day progress bar',
   },
   // world clocks
@@ -296,13 +283,13 @@ const S = {
     empty: 'Nothing to count down to yet. Add an event in Configure.', events: 'Events', eventName: 'Name', eventDate: 'Date', eventTime: 'Time (optional)', yearly: 'Every year',
     detail: 'Detail', details: { days: 'Days only', full: 'Days, hours, minutes' }, hidePast: 'Hide events that have passed',
     order: 'Order', orders: { soonest: 'Soonest first', manual: 'As listed' }, badEvent: 'Give every event a name and a valid date.', max: 'Twelve events at most.',
-    today: 'today', inDays: (n) => n === 1 ? 'tomorrow' : `in ${n} days`, daysUnit: (n) => n === 1 ? 'day' : 'days', passed: (n) => n === 1 ? 'yesterday' : `${n} days ago`,
+    today: 'today', yesterday: 'Yesterday', daysAgo: (n) => 'days ago', daysUnit: (n) => n === 1 ? 'day' : 'days', passed: (n) => n === 1 ? 'yesterday' : `${n} days ago`,
     left: (d, h, m) => `${d}d ${h}h ${m}m`, leftShort: (h, m, s) => `${h}h ${m}m ${s}s`, passedTimed: 'passed',
   },
   // currency rates
   fx: {
     allow: 'Allow access to the rates source', denied: 'Permission not granted.', setupHint: 'Exchange rates and crypto prices. Choose a source to start.', setup: 'Set up',
-    loading: 'Loading…', fail: 'Could not load the rates.', retry: 'Retry', offline: 'offline', asOf: (d) => `rates of ${d}`, source: 'Source',
+    loading: 'Loading…', fail: 'Could not load the rates.', retry: 'Retry', offline: 'offline', source: 'Source',
     src: { nbu: 'NBU', mono: 'monobank', crypto: 'Binance' },
     srcLong: { nbu: 'National Bank of Ukraine (official rate)', mono: 'monobank (buy / sell)', crypto: 'Crypto: Binance (buy / sell)' },
     base: 'Show prices in', codes: 'Currencies', codePh: 'e.g. USD', amount: 'Amount of each currency', decimals: 'Decimal places', change: 'Show the change (previous day, or 24 hours for crypto)',
@@ -421,7 +408,7 @@ const S = {
     due: 'Date', note: 'Note', notePh: 'Why it matters, how you will do it, what helps…', color: 'Colour', clear: 'Clear this cell', cleared: 'Cell cleared',
     fill: 'Fill in its actions', tileName: 'Tile name', view: 'On the tile', views: { map: 'Whole map (9 × 9)', areas: 'Areas only (3 × 3)' },
     dueIn: (n) => n === 0 ? 'today' : n === 1 ? 'tomorrow' : n > 1 ? `in ${n} days` : n === -1 ? '1 day late' : `${-n} days late`,
-    progress: (d, t) => `${d} of ${t} done`, noActions: 'No actions yet',
+    progress: (d, t) => `${d} of ${t} done`,
     tipKeys: { goal: 'Enter to edit', area: 'Enter to edit', action: 'Enter to edit · Space changes status' }, tipEmpty: 'Empty. Enter or click to fill it in.',
     keys: [['← ↑ ↓ →', 'move'], ['type', 'write'], ['Enter', 'edit, then next cell'], ['Space', 'status'], ['Del', 'clear']],
     has: { note: 'has a note', due: 'due' },
@@ -456,7 +443,7 @@ const S = {
   // notifications
   nt: {
     title: 'Notifications', today: 'Today', bell: (n) => n ? `Notifications, ${n} new (N)` : 'Notifications (N)', none: 'All clear. Nothing needs you right now.', free: 'Nothing planned for today.',
-    mark: 'Done', markHint: 'Mark it done (D)', clear: 'Clear', clearHint: 'Clear (X)', clearAll: 'Clear all', cleared: 'Notifications cleared', settings: 'Notification settings', marked: (n) => `Done: ${n}`, start: 'Tasks, events, habits and goal dates show up here when they need you.',
+    mark: 'Done', markHint: 'Mark it done (D)', clear: 'Clear', clearHint: 'Clear (X)', clearAll: 'Clear all', cleared: 'Notifications cleared', settings: 'Notification settings', start: 'Tasks, events, habits and goal dates show up here when they need you.',
     text: {
       must: (f) => [f.name, `${f.got} of ${f.plan} this week. ${f.need === 1 ? 'Today is the last chance' : `${f.need} to go, ${f.left} days left`}, so today counts.`],
       risk: (f) => [`Keep the streak: ${f.name}`, `${f.n} ${f.unit}s in a row, and today is still open.`],
@@ -519,6 +506,15 @@ const S = {
   setLinkTheme: 'Use theme colours for link dots',
   themes: { gruvbox: 'Gruvbox Material', tokyo: 'Tokyo Night', mocha: 'Catppuccin Mocha', nord: 'Nord', rose: 'Rosé Pine', paper: 'Paper (light)', arc: 'Arc Reactor' },
 };
-(g.VEGA = g.VEGA || {}).S = S;
+
+// Which language: the one chosen in Settings (theme-boot.js has read it), otherwise the browser's first one we have.
+const V = g.VEGA = g.VEGA || {}, locales = V.locales || {}, has = l => l === 'en' || !!locales[l];
+const plain = v => v && typeof v === 'object' && !Array.isArray(v);
+const over = (base, more) => { const out = { ...base }; for (const k of Object.keys(more)) out[k] = plain(base[k]) && plain(more[k]) ? over(base[k], more[k]) : more[k]; return out; };
+V.langs = { en: 'English', ...Object.fromEntries(Object.keys(locales).map(l => [l, locales[l].name])) };
+V.browserLang = (typeof navigator === 'undefined' ? [] : navigator.languages || [navigator.language]).map(l => String(l).slice(0, 2).toLowerCase()).find(has) || 'en';
+const lang = has(V.savedLang) ? V.savedLang : V.browserLang;
+V.S = lang === 'en' ? S : over(S, locales[lang].strings());
+if (typeof document !== 'undefined' && document.documentElement) document.documentElement.lang = V.S.lang;
 if (typeof module !== 'undefined' && module.exports) module.exports = S;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

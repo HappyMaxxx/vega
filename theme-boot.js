@@ -26,5 +26,6 @@
   try {
     var s = JSON.parse(g.localStorage.getItem('hud.v1')).settings || {};
     V.applyTheme(s.theme, s.accent);
+    V.savedLang = s.lang;
   } catch (e) { V.applyTheme(); }
 })(globalThis);

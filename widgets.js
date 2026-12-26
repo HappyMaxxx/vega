@@ -43,9 +43,11 @@ function clockParts(d, hour12) {
 const HOUR_WORDS = ['twelve', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven'];
 const MIN_WORDS = { 5: 'five past', 10: 'ten past', 15: 'quarter past', 20: 'twenty past', 25: 'twenty-five past', 30: 'half past', 35: 'twenty-five to', 40: 'twenty to', 45: 'quarter to', 50: 'ten to', 55: 'five to' };
 // "quarter past nine": rounds to the nearest five minutes.
-function timeWords(h, m) {
+// `say(hour, minutes)` puts the rounded time into words of another language.
+function timeWords(h, m, say) {
   let r = Math.round(m / 5) * 5, hh = h;
   if (r === 60) { r = 0; hh = (h + 1) % 24; }
+  if (say) return say(hh, r);
   if (r === 0 && hh === 0) return 'midnight';
   if (r === 0 && hh === 12) return 'noon';
   const word = x => HOUR_WORDS[x % 12];
@@ -107,10 +109,11 @@ function zoneNow(tz, date) {
   return { hour: w.hour % 24, minute: w.minute, second: w.second, offsetMin: off, diffMin: off - localOff, dayDiff };
 }
 
-function diffText(min) {
-  if (!min) return 'same time';
+const UNITS = { h: 'h', m: 'm', same: 'same time' };
+function diffText(min, u = UNITS) {
+  if (!min) return u.same;
   const a = Math.abs(min), h = Math.floor(a / 60), m = a % 60;
-  return (min < 0 ? '−' : '+') + (h ? h + 'h' : '') + (h && m ? ' ' : '') + (m ? m + 'm' : '');
+  return (min < 0 ? '−' : '+') + (h ? h + u.h : '') + (h && m ? ' ' : '') + (m ? m + u.m : '');
 }
 
 /* ───────────── countdown ───────────── */
@@ -623,7 +626,7 @@ function sunTimes(lat, lon, date) {
   };
 }
 
-const minutesText = min => { min = Math.max(0, Math.round(min)); const h = Math.floor(min / 60), m = min % 60; return h ? `${h}h ${m}m` : `${m}m`; };
+const minutesText = (min, u = UNITS) => { min = Math.max(0, Math.round(min)); const h = Math.floor(min / 60), m = min % 60; return h ? `${h}${u.h} ${m}${u.m}` : `${m}${u.m}`; };
 
 function daylightCfg(c) {
   c = isObj(c) ? c : {};
@@ -1111,15 +1114,15 @@ function goalHabits(state, tile, today) {
   for (const x of habits) if (x.goal && x.goal.tile === tile && !out[x.goal.key]) out[x.goal.key] = { x, now: habitNow(log, x, today), st: habitStats(log, x, today) };
   return out;
 }
-// "Train 3 × a week" -> { per: 3 }, "Intervals every Tuesday" -> { days: [1] }. `more` adds patterns for other languages.
+// "Train 3 × a week" -> { per: 3 }, "Intervals every Tuesday" -> { days: [1] }. `more` is a list of patterns for other languages.
 const WEEKDAY_STEMS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(d => [d]);
-function guessWhen(text, more = {}) {
+function guessWhen(text, more = []) {
   const t = String(text).toLowerCase(), words = t.split(/[^\p{L}\p{N}]+/u);
-  const times = t.match(/(\d)\s*(?:[x×*]|times?|days?)?\s*(?:a|per|\/)\s*week/) || (more.times && t.match(more.times));
+  const times = t.match(/(\d)\s*(?:[x×*]|times?|days?)?\s*(?:a|per|\/)\s*week/) || more.map(l => t.match(l.times)).find(Boolean);
   if (times) return habitWhen({ per: +times[1] });
-  const days = WEEKDAY_STEMS.flatMap((l, i) => [...l, ...((more.days || [])[i] || [])].some(k => words.some(w => w.startsWith(k))) ? [i] : []);
+  const days = WEEKDAY_STEMS.flatMap((l, i) => [...l, ...more.flatMap(x => x.days[i])].some(k => words.some(w => w.startsWith(k))) ? [i] : []);
   if (days.length) return habitWhen({ days });
-  return /\bweekly\b|\b(a|per|every|each) week\b/.test(t) || (more.weekly && more.weekly.test(t)) ? { per: 1 } : {};
+  return /\bweekly\b|\b(a|per|every|each) week\b/.test(t) || more.some(l => l.weekly.test(t)) ? { per: 1 } : {};
 }
 
 // The week that is worth looking back at: this one on a Sunday, otherwise the last full one.

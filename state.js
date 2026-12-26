@@ -61,6 +61,7 @@ function defaults() {
       bgSharpen: false,        // sharpen enlarged still images (SVG filter)
       focusPage: false,        // Firefox: move focus from the address bar to the page on a new tab
       focusForget: false,      // also hide that helper tab from 'recently closed' (optional permission: sessions)
+      lang: '',                // interface language: '' = the browser's, otherwise one of locales/ or 'en'
       linkTheme: true,         // true = colour link dots from the theme instead of per-link colours (fresh installs only)
     },
   };

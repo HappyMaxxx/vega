@@ -45,6 +45,7 @@ for (const t of Object.keys(META)) MODULES[t] = { ...META[t], title: S.mod[t] };
 /* ═════════════ state + persistence (localStorage: synchronous, no flicker) ═════════════ */
 let state = VEGA.state.load(localStorage);
 let saveT = 0;
+const uaName = name => S.places[name] || name, raionName = id => S.raions[id] || W.RAION_NAMES[id];       // Ukrainian regions, in the user's language if it has names for them
 // Creating a date formatter is slow, and a year of habits asks for hundreds of dates: keep one per shape.
 const dtfs = new Map();
 const dtf = o => { const k = JSON.stringify(o); if (!dtfs.has(k)) dtfs.set(k, new Intl.DateTimeFormat(S.locale, o)); return dtfs.get(k); };
@@ -509,8 +510,11 @@ function switchWs(i) {
 const starterPreview = id => h('span', { class: 'wl-p', 'aria-hidden': 'true' }, W.STARTERS[id].map(([type, x, y, w, hh]) => { const b = h('i', { class: 't-' + type }); b.style.gridArea = `${y + 1} / ${x + 1} / span ${hh} / span ${w}`; return b; }));
 function starterWs(id) {
   const linkGroups = tab => VEGA.state.defaults().groups.filter(g => g.tab === tab).map(g => ({ id: g.id, name: S.linkGroups[g.name] || g.name, links: g.links }));
-  return { id: uid(), name: S.wl.boards[id][0].toLowerCase(), items: W.STARTERS[id].map(([type, x, y, w, hh, cfg = {}]) => { const { tab, ...rest } = cfg; return { id: uid(), type, x, y, w, h: hh, cfg: type === 'links' ? { ...rest, groups: linkGroups(tab) } : { ...rest } }; }) };
+  return { id: uid(), name: S.lang === 'de' ? S.wl.boards[id][0] : S.wl.boards[id][0].toLowerCase(), items: W.STARTERS[id].map(([type, x, y, w, hh, cfg = {}]) => { const { tab, ...rest } = cfg; return { id: uid(), type, x, y, w, h: hh, cfg: type === 'links' ? { ...rest, groups: linkGroups(tab) } : { ...rest } }; }) };
 }
+// The demo is written in English: give its boards and link groups names in the user's language.
+function nameDemo() { state.ws.forEach((w, i) => { w.name = S.demo[i] || w.name; }); for (const g of state.groups) g.name = S.linkGroups[g.name] || g.name; }
+const langSelect = () => mkSel(S.setLang, [['', S.langAuto(VEGA.langs[VEGA.browserLang])], ...Object.entries(VEGA.langs)], VEGA.langs[state.settings.lang] ? state.settings.lang : '');
 function openStarters() {
   const L = S.wl, first = !!state.fresh, s = state.settings, on = new Set();
   const go = h('button', { class: 'btn main', type: 'button', disabled: true, onclick: () => {
@@ -525,9 +529,12 @@ function openStarters() {
     e.currentTarget.setAttribute('aria-pressed', String(on.has(id))); go.disabled = !on.size; go.textContent = L.go(on.size);
   } }, starterPreview(id), h('b', { text: L.boards[id][0] }), h('small', { text: L.boards[id][1] })));
   const box = h('div', { class: 'wl' }, cards);
+  const lang = langSelect(); lang.addEventListener('change', () => {       // nothing here is the user's yet, so the demo is simply made again in that language
+    state = { ...VEGA.state.normalize(null), fresh: true }; state.settings.theme = s.theme; state.settings.lang = lang.value; flush(true); location.reload();
+  });
   const themes = Object.keys(S.themes).map(id => h('button', { class: 'sw', type: 'button', 'data-theme': id, 'aria-pressed': String(id === s.theme), onclick: () => { s.theme = id; VEGA.applyTheme(id, s.accent); for (const b of themes) b.setAttribute('aria-pressed', String(b.dataset.theme === id)); save(); } },
     h('span', { class: 'sw-p' }, h('i', { class: 'a' }), h('i', { class: 'b' }), h('i', { class: 'c' }), h('b', { text: 'Aa' })), h('span', { class: 'sw-n', text: S.themes[id] })));
-  openModal(first ? L.title : L.addTitle, [h('p', { class: 'wl-t', text: first ? L.text : L.addText }), box, first ? h('h3', { text: S.setTheme }) : null, first ? h('div', { class: 'swatches' }, themes) : null, first ? h('p', { class: 'note', text: L.foot }) : null].filter(Boolean),
+  openModal(first ? L.title : L.addTitle, [h('p', { class: 'wl-t', text: first ? L.text : L.addText }), box, first ? fld(S.setLang, lang) : null, first ? h('h3', { text: S.setTheme }) : null, first ? h('div', { class: 'swatches' }, themes) : null, first ? h('p', { class: 'note', text: L.foot }) : null].filter(Boolean),
     [h('button', { class: 'btn', type: 'button', onclick: closeLayer }, first ? L.demo : S.cancel), h('span', { class: 'gap' }), go]);
   layer.el.classList.add('wl-layer');
   layer.el.addEventListener('keydown', e => {                              // arrows go through the boards, and through the themes
@@ -726,7 +733,7 @@ MODULES.clock.render = (body, ctx) => {
     } else if (c.style === 'words') {
       const w = h('div', { class: 'ck-w' });
       put(w, d, p);
-      paint = n => { w.textContent = W.timeWords(n.getHours(), n.getMinutes()); tail(n); };
+      paint = n => { w.textContent = W.timeWords(n.getHours(), n.getMinutes(), S.ck.say); tail(n); };
     } else if (c.style === 'stacked') {
       const hn = document.createTextNode(''), ap = c.hour12 ? h('small', { class: 'ck-ap' }) : null, a = h('div', { class: 'ck-h' }, hn, ap);
       const b = h('div', { class: 'ck-m' }), s = c.seconds ? h('small', { class: 'ck-s' }) : null;
@@ -907,7 +914,7 @@ function taskInput(label, onAdd) {
   return { inp, hint };
 }
 function configureTasks(it, ctx, withSort) {
-  const L = S.tk, c = W.tasksCfg(it.cfg), name = mkText(S.cf.name, c.name, S.cf.namePh, 40), tag = mkText(L.tag, c.tag, 'work', 30), sort = mkSel(L.sort, W.TASK_SORTS.map(s => [s, L.sorts[s]]), c.sort);
+  const L = S.tk, c = W.tasksCfg(it.cfg), name = mkText(S.cf.name, c.name, S.cf.namePh, 40), tag = mkText(L.tag, c.tag, L.tagPh, 30), sort = mkSel(L.sort, W.TASK_SORTS.map(s => [s, L.sorts[s]]), c.sort);
   cfgModal(MODULES[it.type].title, [fld(S.cf.name, name), fld(L.tag, tag), h('div', { class: 'note', text: L.tagNote }), withSort ? fld(L.sort, sort) : null], () => {
     applyCfg(it, ctx, { name: name.value.trim(), tag: W.taskTag(tag.value), ...(withSort ? { sort: sort.value === 'smart' ? undefined : sort.value } : {}) });
     closeLayer(); refresh(it.type);
@@ -1383,7 +1390,7 @@ MODULES.worldclock.render = (body, ctx) => {
     const t = W.zoneNow(z.tz, now), pr = W.clockParts(new Date(2000, 0, 1, t.hour, t.minute, t.second), c.hour12);
     return { t, text: pr.hh + ':' + pr.mm + (c.seconds ? ':' + pr.ss : '') + (pr.ampm ? ' ' + pr.ampm : '') };
   };
-  const sub = t => [c.offsets ? W.diffText(t.diffMin) : '', t.dayDiff ? (t.dayDiff > 0 ? S.wc.tomorrow : S.wc.yesterday) : ''].filter(Boolean).join(' · ');
+  const sub = t => [c.offsets ? W.diffText(t.diffMin, S.units) : '', t.dayDiff ? (t.dayDiff > 0 ? S.wc.tomorrow : S.wc.yesterday) : ''].filter(Boolean).join(' · ');
   const draw = () => {
     c = W.worldCfg(it.cfg);
     const localTz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } })();
@@ -1427,9 +1434,9 @@ MODULES.countdown.render = (body, ctx) => {
   let c = W.countdownCfg(it.cfg), last = '';
   const parts = r => {
     if (r.today) return { big: S.cd.today[0].toUpperCase() + S.cd.today.slice(1), unit: '' };
-    if (r.past) return r.timed ? { big: S.cd.passedTimed, unit: '' } : r.absDays === 1 ? { big: 'Yesterday', unit: '' } : { big: String(r.absDays), unit: 'days ago' };
+    if (r.past) return r.timed ? { big: S.cd.passedTimed, unit: '' } : r.absDays === 1 ? { big: S.cd.yesterday, unit: '' } : { big: String(r.absDays), unit: S.cd.daysAgo(r.absDays) };
     if (c.detail === 'full') return { big: r.d ? S.cd.left(r.d, r.h, r.m) : S.cd.leftShort(r.h, r.m, r.s), unit: '' };
-    if (r.timed && r.days < 1) return { big: r.h ? `${r.h}h ${r.m}m` : `${r.m}m`, unit: '' };
+    if (r.timed && r.days < 1) return { big: r.h ? `${r.h}${S.units.h} ${r.m}${S.units.m}` : `${r.m}${S.units.m}`, unit: '' };
     return { big: String(r.absDays), unit: S.cd.daysUnit(r.absDays) };
   };
   const draw = () => {
@@ -1485,7 +1492,7 @@ MODULES.daylight.render = (body, ctx) => {
       root.replaceChildren(
         h('div', { class: 'dl-row' }, h('span', { class: 'dl-ico up' }), h('span', { class: 'dl-lab', text: S.dl.sunrise }), h('b', { text: fmt(sun.sunrise) })),
         h('div', { class: 'dl-row' }, h('span', { class: 'dl-ico down' }), h('span', { class: 'dl-lab', text: S.dl.sunset }), h('b', { text: fmt(sun.sunset) })),
-        h('div', { class: 'dl-len', text: S.dl.length(W.minutesText(sun.dayLenMin)) }),
+        h('div', { class: 'dl-len', text: S.dl.length(W.minutesText(sun.dayLenMin, S.units)) }),
         h('div', { class: 'dl-rem' }));
     }
     ctx.setStatus(c.place);
@@ -1495,8 +1502,8 @@ MODULES.daylight.render = (body, ctx) => {
     if (!sun || sun.polarDay || sun.polarNight) return;
     const rem = root.querySelector('.dl-rem'); if (!rem) return;
     const now = Date.now();
-    if (now < sun.sunrise.getTime()) rem.textContent = S.dl.untilSunrise(W.minutesText((sun.sunrise.getTime() - now) / 60000));
-    else if (now < sun.sunset.getTime()) rem.textContent = S.dl.untilSunset(W.minutesText((sun.sunset.getTime() - now) / 60000));
+    if (now < sun.sunrise.getTime()) rem.textContent = S.dl.untilSunrise(W.minutesText((sun.sunrise.getTime() - now) / 60000, S.units));
+    else if (now < sun.sunset.getTime()) rem.textContent = S.dl.untilSunset(W.minutesText((sun.sunset.getTime() - now) / 60000, S.units));
     else rem.textContent = S.dl.over;
   };
   const configure = () => {
@@ -1732,10 +1739,8 @@ function huePicker(cur, onPick) {
 }
 
 /* ═════════════ goal map (the 9×9 sheet Shohei Ohtani made famous) ═════════════ */
-// Ukrainian names for the areas the idea lists know about, so ideas also turn up on a map written in Ukrainian.
-const IDEA_WORDS_UK = { Health: ['здоров', 'тіло', 'спорт', 'фізич'], Skills: ['навич', 'навчан', 'англійськ', 'знання'], Mindset: ['ментал', 'фокус', 'мислен', 'психіч'], People: ['люди', 'сім', 'родин', 'друзі', 'команд', 'стосунк'],
-  Routine: ['рутин', 'дисциплін', 'звичк', 'режим', 'час'], Money: ['гроші', 'фінанс', 'робот', 'кар', 'дохід'], Character: ['характер', 'людян'], Luck: ['удач', 'везін', 'вдач'] };
-const goalIdeas = area => W.matchIdeas(area, S.gm.ideas.map(i => ({ ...i, words: [...i.words, ...(IDEA_WORDS_UK[i.name] || [])] })));
+// Words of other languages for the same areas, so ideas also turn up on a map written in Ukrainian.
+const goalIdeas = area => W.matchIdeas(area, S.gm.ideas.map((i, n) => ({ ...i, words: [...i.words, ...(VEGA.words.ideas[n] || [])] })));
 const goalHint = key => { const l = S.gm.hint[W.goalKind(key)]; return l[key.includes('.') ? +key.split('.')[1] % l.length : 0]; };
 const ohtaniCells = () => Object.fromEntries([['g', { t: S.gm.ohtani.goal }], ...S.gm.ohtani.areas.flatMap(([t, acts], a) => [['a' + a, { t }], ...acts.map((x, n) => [`a${a}.${n}`, { t: x }])])]);
 const dueText = d => S.gm.dueIn(W.dueDays(d, new Date()));
@@ -2392,7 +2397,7 @@ async function fetchCrypto(coins, quote) {
   if (!Object.keys(rows).length) throw new Error('empty');
   return { ts: Date.now(), quote, rows };
 }
-const currencyName = code => { try { return new Intl.DisplayNames(['en'], { type: 'currency' }).of(code) || code; } catch { return code; } };
+const currencyName = code => { try { return new Intl.DisplayNames([S.lang], { type: 'currency' }).of(code) || code; } catch { return code; } };
 
 MODULES.rates.render = (body, ctx) => {
   const it = ctx.it, root = h('div', { class: 'fx' });
@@ -2766,11 +2771,11 @@ MODULES.alerts.render = (body, ctx) => {
         const level = code === 'R' ? 'red' : code === 'Y' ? 'yellow' : 'none';
         const pinned = liveRaions.includes(rid);
         const cls = 'al-r ' + (code === 'R' ? 'r' : code === 'Y' ? 'y' : 'n') + (pinned ? ' pin' : '') + (x.raionMode ? ' pick' : '');
-        const attrs = { d: W.GEO_RAION_PATHS[rid], 'vector-effect': 'non-scaling-stroke', class: cls, 'aria-label': `${W.RAION_NAMES[rid]}: ${S.al.level[level]}` };
+        const attrs = { d: W.GEO_RAION_PATHS[rid], 'vector-effect': 'non-scaling-stroke', class: cls, 'aria-label': `${raionName(rid)}: ${S.al.level[level]}` };
         if (x.raionMode) { attrs.tabindex = '0'; attrs.role = 'button'; }
         const rp = svgEl('path', attrs);
         rp.append(svgEl('title', {}));
-        rp.lastChild.textContent = W.RAION_NAMES[rid] + ' — ' + S.al.level[level];
+        rp.lastChild.textContent = raionName(rid) + ' — ' + S.al.level[level];
         if (x.raionMode) {
           rp.addEventListener('click', () => toggleRaion(rid));
           rp.addEventListener('keydown', e => { if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); toggleRaion(rid); } });
@@ -2823,7 +2828,7 @@ MODULES.alerts.render = (body, ctx) => {
     }
     // The map is shown as soon as data loads, pinned or not: clicking an oblast on it is how you pin your first one.
     const now = Date.now(), estMap = estimatesByOblast(x, now);
-    noteEl = h('div', { class: 'note al-note', text: x.manualFrom && x.manualSetAt ? S.al.manualNote(W.OBLASTS[W.OBLAST_BY_ID[x.manualFrom]].name, Math.round((now - x.manualSetAt) / 60000)) : S.al.disclaimer });
+    noteEl = h('div', { class: 'note al-note', text: x.manualFrom && x.manualSetAt ? S.al.manualNote(uaName(W.OBLASTS[W.OBLAST_BY_ID[x.manualFrom]].name), Math.round((now - x.manualSetAt) / 60000)) : S.al.disclaimer });
     placeEls = x.places.map(p => {
       const badge = h('span', { class: 'al-badge' });
       return { p, row: h('div', { class: 'al-p-row' }, h('span', { text: p.name }), badge), badge };
@@ -2835,8 +2840,8 @@ MODULES.alerts.render = (body, ctx) => {
       const eta = h('div', { class: 'al-eta dim', text: S.al.etaNone });
       // A visible, always-clickable way to unpin: once a raion is drawn over this oblast on the map, the oblast's
       // own shape no longer gets the click (the raion on top does), so the map alone can no longer remove it.
-      const unpin = h('button', { class: 'al-x', type: 'button', 'aria-label': S.al.unpin(W.OBLASTS[idx].name), onclick: () => toggleOblast(id) }, '×');
-      return { idx, active: row.active, name: h('span', { class: 'al-pin al-' + level, text: W.OBLASTS[idx].name + ': ' + S.al.level[level] }), eta, unpin };
+      const unpin = h('button', { class: 'al-x', type: 'button', 'aria-label': S.al.unpin(uaName(W.OBLASTS[idx].name)), onclick: () => toggleOblast(id) }, '×');
+      return { idx, active: row.active, name: h('span', { class: 'al-pin al-' + level, text: uaName(W.OBLASTS[idx].name) + ': ' + S.al.level[level] }), eta, unpin };
     });
     // A raion pinned by clicking it on the drilled-in map: its own status row, no separate ETA (the estimate stays
     // oblast-level — a raion is too small to honestly give its own arrival estimate from this data).
@@ -2844,8 +2849,8 @@ MODULES.alerts.render = (body, ctx) => {
     const liveRaions = x.raionMode ? x.pinnedRaions.filter(rid => x.pinned.includes(KUDYLETYT_REGION_OBLAST[rid])) : [];
     const raionRows = liveRaions.map(rid => {
       const code = raionStatus[rid] || 'N', level = code === 'R' ? 'red' : code === 'Y' ? 'yellow' : 'none';
-      const unpin = h('button', { class: 'al-x', type: 'button', 'aria-label': S.al.unpin(W.RAION_NAMES[rid]), onclick: () => toggleRaion(rid) }, '×');
-      return h('div', { class: 'al-pin-row' }, h('span', { class: 'al-pin al-' + level, text: W.RAION_NAMES[rid] + ': ' + S.al.level[level] }), unpin);
+      const unpin = h('button', { class: 'al-x', type: 'button', 'aria-label': S.al.unpin(raionName(rid)), onclick: () => toggleRaion(rid) }, '×');
+      return h('div', { class: 'al-pin-row' }, h('span', { class: 'al-pin al-' + level, text: raionName(rid) + ': ' + S.al.level[level] }), unpin);
     });
     root.replaceChildren(
       buildMap(x, rows, raionStatus),
@@ -2887,7 +2892,7 @@ MODULES.alerts.render = (body, ctx) => {
     const x = c(), watched = new Set(x.pinned.map(id => W.OBLAST_BY_ID[id]));
     if (prevActive) for (const idx of activeSet) if (!prevActive.has(idx)) {
       events.push({ idx, at: now });
-      if (watched.has(idx)) { if (x.notify) notifyPinned(W.OBLASTS[idx].name); if (x.sound) alertChime(); }
+      if (watched.has(idx)) { if (x.notify) notifyPinned(uaName(W.OBLASTS[idx].name)); if (x.sound) alertChime(); }
     }
     prevActive = activeSet;
     events = events.filter(e => (now - e.at) / 60000 <= W.ALERTS_FRESH_MIN + 5);
@@ -2939,8 +2944,8 @@ MODULES.alerts.render = (body, ctx) => {
     const showSource = () => { const kudy = source.value === 'kudyletyt'; tokenRow.hidden = kudy; tokenHelp.hidden = kudy; kudyNote.hidden = !kudy; raionModeRow.hidden = !kudy; showRaion(); };
     source.addEventListener('change', showSource);
     raionMode.addEventListener('change', showRaion);
-    const boxes = W.OBLASTS.map(o => ({ id: o.id, el: h('input', { type: 'checkbox', checked: x.pinned.includes(o.id), disabled: !x.pinned.includes(o.id) && x.pinned.length >= W.ALERTS_PINNED_MAX ? '' : null, 'aria-label': o.name }) }));
-    const pickList = h('div', { class: 'lc-groups' }, boxes.map((b, i) => h('label', { class: 'lc-g' }, b.el, h('span', { text: W.OBLASTS[i].name }))));
+    const boxes = W.OBLASTS.map(o => ({ id: o.id, el: h('input', { type: 'checkbox', checked: x.pinned.includes(o.id), disabled: !x.pinned.includes(o.id) && x.pinned.length >= W.ALERTS_PINNED_MAX ? '' : null, 'aria-label': uaName(o.name) }) }));
+    const pickList = h('div', { class: 'lc-groups' }, boxes.map((b, i) => h('label', { class: 'lc-g' }, b.el, h('span', { text: uaName(W.OBLASTS[i].name) }))));
     const focus = mkChk(x.focus);
     // A raion picker, one group per oblast checked above. Rebuilt whenever an oblast is (un)checked; a raion
     // already checked stays checked even while its group, or the whole picker, is hidden.
@@ -2951,11 +2956,11 @@ MODULES.alerts.render = (body, ctx) => {
         const rids = W.raionsInOblast(b.id, KUDYLETYT_REGION_OBLAST);
         if (!rids.length) return null;
         const rows = rids.map(rid => {
-          const el = h('input', { type: 'checkbox', checked: checkedRaions.has(rid), 'aria-label': W.RAION_NAMES[rid] });
+          const el = h('input', { type: 'checkbox', checked: checkedRaions.has(rid), 'aria-label': raionName(rid) });
           el.addEventListener('change', () => { if (el.checked) checkedRaions.add(rid); else checkedRaions.delete(rid); });
-          return h('label', { class: 'lc-g' }, el, h('span', { text: W.RAION_NAMES[rid] }));
+          return h('label', { class: 'lc-g' }, el, h('span', { text: raionName(rid) }));
         });
-        return h('div', {}, h('div', { class: 'note', text: W.OBLASTS[W.OBLAST_BY_ID[b.id]].name }), h('div', { class: 'lc-groups' }, rows));
+        return h('div', {}, h('div', { class: 'note', text: uaName(W.OBLASTS[W.OBLAST_BY_ID[b.id]].name) }), h('div', { class: 'lc-groups' }, rows));
       }).filter(Boolean);
       raionList.replaceChildren(...(groups.length ? groups : [h('div', { class: 'note', text: S.al.raionsHint })]));
     };
@@ -2963,7 +2968,7 @@ MODULES.alerts.render = (body, ctx) => {
     rebuildRaions(); showSource();
     const threat = mkSel(S.al.threat, W.THREAT_TYPES.map(t => [t, S.al.threatNames[t]]), x.threat);
     const speeds = Object.fromEntries(W.THREAT_TYPES.map(t => [t, h('input', { class: 'fi', type: 'number', min: 1, max: 30000, step: 1, value: String(x.speeds[t]), 'aria-label': S.al.speedLabel(S.al.threatNames[t]) })]));
-    const mFrom = mkSel(S.al.manualFrom, [['', S.al.manualNone], ...W.OBLASTS.map(o => [o.id, o.name])], x.manualFrom);
+    const mFrom = mkSel(S.al.manualFrom, [['', S.al.manualNone], ...W.OBLASTS.map(o => [o.id, uaName(o.name)])], x.manualFrom);
     const mMark = mkChk(false);
     const ed = listEditor(x.places, p => {
       const n = mkText(S.al.placeName, p.name, S.al.placeName, 30);
@@ -3178,7 +3183,7 @@ MODULES.outage.render = (body, ctx) => {
     liveDays = days; liveSt = st;
     if (viewDay === 1 && (!days[1] || days[1].status !== 'known')) viewDay = 0;
 
-    const away = OU.durationText(st.endsAt - now.minutes);
+    const away = OU.durationText(st.endsAt - now.minutes, S.units);
     const sub = st.kind === 'off'
       ? (st.open ? S.ou.untilAtLeast(OU.clockEnd(st.endsAt)) : (st.endsAt >= OU.DAY ? S.ou.onTomorrowAt : S.ou.onAt)(OU.clock(st.endsAt), away))
       : st.kind === 'on'
@@ -3220,7 +3225,7 @@ MODULES.outage.render = (body, ctx) => {
     const updMs = sch.updated ? Date.parse(sch.updated) : NaN;
     const updMin = Number.isFinite(updMs) ? Math.round((Date.now() - updMs) / 60e3) : null;
     const metaText = sch.offline ? S.ou.offlineTag
-      : updMin !== null && updMin >= 0 ? S.ou.updated(OU.durationText(updMin))
+      : updMin !== null && updMin >= 0 ? S.ou.updated(OU.durationText(updMin, S.units))
       : it.cfg.source === 'paste' ? S.ou.pasted : '';
     const srcHref = it.cfg.source === 'bezsvitla'
       ? (it.cfg.sourceUrl || OU.bezsvitlaUrl(it.cfg.regionSlug, it.cfg.queue))
@@ -3273,7 +3278,7 @@ function configureOutage(it, onSaved) {
   const bzNote = h('div', { class: 'note' });
   let pickedCity = cfg.cityId ? { id: cfg.cityId, name: cfg.cityName || '' } : null;
 
-  fill(bzReg, OU.BEZSVITLA_REGIONS.map(r => [r.slug, r.active ? r.name : `${r.name} (limited)`]), cfg.regionSlug || 'kyiv');
+  fill(bzReg, OU.BEZSVITLA_REGIONS.map(r => [r.slug, r.active ? uaName(r.name) : S.ou.limited(uaName(r.name))]), cfg.regionSlug || 'kyiv');
   const syncQueues = (preferred) => {
     const qs = OU.bezsvitlaQueues(bzReg.value);
     const cur = preferred || cfg.queue || qs[0];
@@ -3729,6 +3734,7 @@ function openSettings() {
   // Appearance: changes preview live and are reverted unless Save is pressed.
   const orig = { theme: s.theme, accent: s.accent, linkTheme: s.linkTheme, bgFit: s.bgFit };
   let committed = false;
+  const lang = langSelect(), newLang = () => lang.value !== (VEGA.langs[s.lang] ? s.lang : '');
   const cssHex = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   const acc = h('input', { type: 'color', class: 'fi-color', 'aria-label': S.setAccent });
   const accNote = h('span', { class: 'note' });
@@ -3833,7 +3839,7 @@ function openSettings() {
     s.bgFit = fit.value; s.bgSharpen = sharpen.checked;
     s.focusPage = focusBox.checked; s.focusForget = focusBox.checked && forgetBox.checked;
     if (!state.timer.running) state.timer.remaining = timerLen(state.timer.mode);
-    const done = () => { committed = true; flush(); applyBg(); closeLayer(); renderAll(); syncBell(); toast(S.saved); };
+    const done = () => { committed = true; if (newLang()) { s.lang = lang.value; flush(); location.reload(); return; } flush(); applyBg(); closeLayer(); renderAll(); syncBell(); toast(S.saved); };
     if (pendingFile) {
       VEGA.bgstore.put('bg', pendingFile, { name: pendingFile.name, type: pendingFile.type, size: pendingFile.size })
         .then(() => { s.bgLocal = true; if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); done(); })
@@ -3843,7 +3849,7 @@ function openSettings() {
     } else done();
   };
   openModal(S.settingsTitle, [
-    h('h3', { text: S.setAppearance }), group,
+    fld(S.setLang, lang), h('h3', { text: S.setAppearance }), group,
     h('div', { class: 'fr' }, h('span', { text: S.setAccent }), h('div', { class: 'row ctl' }, acc, accReset, accNote)),
     h('label', { class: 'fr' }, h('span', { text: S.setLinkTheme }), h('span', { class: 'row' }, dots)),
     h('h3', { text: S.setWeather }),
@@ -3863,7 +3869,7 @@ function openSettings() {
     isExt ? h('div', { class: 'note' }, S.focusNote) : null,
     h('h3', { text: S.setData }),
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: exportData }, S.export), h('button', { class: 'btn', onclick: importData }, S.import),
-      h('button', { class: 'btn', onclick: () => { if (confirm(S.resetConfirm)) { committed = true; backupNow(); state = VEGA.state.normalize(null); state.fresh = true; ghSetToken(''); flush(true); applyBg(); closeLayer(); renderAll(); openStarters(); } } }, S.resetAll)),
+      h('button', { class: 'btn', onclick: () => { if (confirm(S.resetConfirm)) { committed = true; backupNow(); state = VEGA.state.normalize(null); state.fresh = true; state.settings.lang = s.lang; nameDemo(); ghSetToken(''); flush(true); applyBg(); closeLayer(); renderAll(); openStarters(); } } }, S.resetAll)),
   ], [h('button', { class: 'btn', onclick: closeLayer }, S.cancel), h('button', { class: 'btn main', onclick: apply }, S.save)]);
   layer.onClose = () => {
     if (committed) return;
@@ -4035,6 +4041,9 @@ async function focusPageFix() {
 }
 
 /* ═════════════ boot ═════════════ */
+if (state.fresh) nameDemo();
+{ const hint = $('#hint'), nav = $('#wsbar'); if (nav) nav.setAttribute('aria-label', S.wsLabel); if (hint) hint.replaceChildren(h('kbd', { text: '/' }), ` ${S.hintSearch} `, h('kbd', { text: '?' }), ` ${S.hintKeys}`); }
+document.title = S.pageTitle;
 addEventListener('resize', () => layoutAll());
 applyBg();
 VEGA.applyTheme(state.settings.theme, state.settings.accent);

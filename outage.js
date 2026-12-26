@@ -274,7 +274,7 @@ function status(days, nowMin) {
 
 // minutes -> "2 h 15 min" / "45 min" (kept for pure logic & tests) + Ukrainian variant + HH:MM:SS countdown
 const duration = min => { const m = Math.max(0, Math.round(min)); const h = Math.floor(m / 60); return h ? (m % 60 ? `${h} h ${m % 60} min` : `${h} h`) : `${m} min`; };
-const durationText = min => { const m = Math.max(0, Math.round(min)); const h = Math.floor(m / 60); return h ? (m % 60 ? `${h} h ${m % 60} min` : `${h} h`) : `${m} min`; };
+const durationText = (min, u = { hour: 'h', min: 'min' }) => { const m = Math.max(0, Math.round(min)); const h = Math.floor(m / 60); return h ? (m % 60 ? `${h} ${u.hour} ${m % 60} ${u.min}` : `${h} ${u.hour}`) : `${m} ${u.min}`; };
 const hms = sec => { const s = Math.max(0, Math.floor(sec)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60; return `${pad(h)}:${pad(m)}:${pad(r)}`; };
 const secondsUntil = (endsAtMin, now) => Math.max(0, (endsAtMin - now.minutes) * 60 - (now.seconds || 0));
 const intervals = day => (day && day.status === 'known' ? day.slots.filter(s => s.type === 'off').map(s => [s.start, s.end]) : []);
