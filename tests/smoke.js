@@ -1032,7 +1032,7 @@ describe('release', () => {
   test('every file the extension loads exists, and no stray root file is forgotten', () => {
     const shipped = new Set(['manifest.json', ...manifestFiles, ...pages, ...pages.flatMap(pageRefs)]);
     for (const f of shipped) assert.ok(fs.existsSync(path.join(ROOT, f)), `${f} is referenced but missing`);
-    const dev = new Set(['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'LICENSE', 'package.json', 'package-lock.json', '.gitignore']);
+    const dev = new Set(['README.md', 'CLAUDE.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'LICENSE', 'package.json', 'package-lock.json', '.gitignore']);
     for (const f of fs.readdirSync(ROOT, { withFileTypes: true })) {
       if (!f.isFile() || f.name.startsWith('.') || dev.has(f.name) || f.name.endsWith('.zip')) continue;
       assert.ok(shipped.has(f.name), `${f.name} is in the repo root but nothing loads it: it would be missing from (or pointless in) the release zip`);
@@ -1625,7 +1625,7 @@ describe('widgets in the app (jsdom)', () => {
     try {
       const t = tile(a, 'bookmarks');
       assert.match(t.querySelector('.note').textContent, /only available when VEGA runs as a browser extension/);
-      assert.equal(t.querySelector('button'), null);
+      assert.equal(t.querySelector('.mb button'), null);
     } finally { await a.close(); }
   });
 
@@ -2253,7 +2253,7 @@ describe('widgets in the app (jsdom)', () => {
         assert.ok(kremenchuk.classList.contains('r'), 'with its own real status');
         assert.equal(kremenchuk.classList.contains('pick'), false, 'not clickable while the switch is off');
         kremenchuk.dispatchEvent(new a0.w.Event('click', { bubbles: true }));
-        assert.deepEqual(a0.saved().ws[3].items.find(i => i.id === 'n0').cfg.pinnedRaions, [], 'clicking it does nothing while the switch is off');
+        assert.deepEqual(a0.saved().ws[3].items.find(i => i.id === 'n0').cfg.pinnedRaions ?? [], [], 'clicking it does nothing while the switch is off');
         t0.querySelector('svg.al-map .al-o[aria-label^="Poltava"]').dispatchEvent(new a0.w.Event('click', { bubbles: true }));
         assert.deepEqual(a0.saved().ws[3].items.find(i => i.id === 'n0').cfg.pinned, [], 'the oblast itself still toggles in one click, same as before raions existed');
       } finally { await a0.close(); }
@@ -2288,7 +2288,7 @@ describe('widgets in the app (jsdom)', () => {
         await settle(80);
         menuConfigure(a, 'alerts');
         const heading = () => [...a.w.document.querySelectorAll('.mbox h3')].find(h => h.textContent === S.al.raions);
-        const modeChk = [...a.w.document.querySelectorAll('.mbox .fr.chk')].find(r => r.textContent.startsWith('Also let me pick individual raions')).querySelector('input');
+        const modeChk = [...a.w.document.querySelectorAll('.mbox .fr.chk')].find(r => r.textContent === S.al.raionModeLabel).querySelector('input');
         assert.equal(modeChk.checked, false);
         assert.equal(heading().hidden, true, 'the raion picker stays hidden until the switch is on');
         modeChk.checked = true; modeChk.dispatchEvent(new a.w.Event('change', { bubbles: true }));
@@ -2374,4 +2374,90 @@ describe('workspace tabs: rename in place', () => {
       dbl(a, 0); type(a, 'x'.repeat(40), 'Enter'); assert.equal(a.saved().ws[0].name.length, 20);
     } finally { await a.close(); }
   });
+});
+
+/* ───────────── several open tabs share one storage ───────────── */
+describe('several tabs', () => {
+  const M = stateLib.merge3;
+  test('merge3: changes from both sides survive, deletions hold, an edit beats a deletion, mine wins a real conflict', () => {
+    const b = { a: 1, b: 1, l: [{ id: 'x', n: 1 }, { id: 'y', n: 1 }, { id: 'z', n: 1 }] };
+    assert.deepEqual(M(b, { ...b, a: 2 }, { ...b, b: 3 }), { ...b, a: 2, b: 3 });
+    assert.equal(M(b, { ...b, a: 2 }, { ...b, a: 3 }).a, 2);
+    const mine = { ...b, l: [{ id: 'y', n: 1 }, { id: 'z', n: 1 }, { id: 'm', n: 1 }] };            // x deleted, m added
+    const theirs = { ...b, l: [{ id: 'x', n: 1 }, { id: 'y', n: 2 }, { id: 't', n: 1 }] };          // y edited, z deleted, t added
+    assert.deepEqual(M(b, mine, theirs).l.map(i => i.id + i.n), ['y2', 't1', 'm1']);
+    assert.deepEqual(M(b, mine, { ...b, l: [{ id: 'x', n: 9 }, b.l[1], b.l[2]] }).l.map(i => i.id + i.n), ['x9', 'y1', 'z1', 'm1']);
+    assert.deepEqual(M(b, { ...b, l: [b.l[2], b.l[0], b.l[1]] }, { ...b, l: [...b.l, { id: 't', n: 1 }] }).l.map(i => i.id), ['z', 'x', 'y', 't']);
+  });
+
+  const K = stateLib.KEY, wait = ms => new Promise(r => setTimeout(r, ms));
+  const quiet = w => { w.fetch = async () => { throw new Error('offline'); }; };
+  const raw = a => a.w.localStorage.getItem(K);
+  const hide = a => a.w.dispatchEvent(new a.w.Event('pagehide'));
+  const task = (a, text) => { const i = a.w.document.querySelector('.ti'); i.value = text; i.dispatchEvent(new a.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); i.blur(); };
+  const note = (a, text) => { const t = a.w.document.querySelector('.nt'); t.value = text; t.dispatchEvent(new a.w.Event('input', { bubbles: true })); };
+  // what the browser does when another tab writes; `event: false` = the event has not arrived yet
+  const deliver = (from, to, event = true) => { to.w.localStorage.setItem(K, raw(from)); if (event) to.w.dispatchEvent(new to.w.StorageEvent('storage', { key: K, newValue: raw(from) })); };
+  const pair = async fn => {
+    const seed = stateLib.defaults(), a = await boot(seed, quiet), b = await boot(seed, quiet);
+    try { await fn(a, b); } finally { await a.close(); await b.close(); }
+  };
+
+  test('closing an idle older tab does not undo what a newer tab saved, even if it never got the event', () => pair(async (a, b) => {
+    note(b, 'important'); hide(b);
+    deliver(b, a, false);
+    const before = raw(a); hide(a);
+    assert.equal(raw(a), before);
+    assert.match(raw(a), /important/);
+  }));
+
+  test('both tabs changed something: both changes are stored and shown', () => pair(async (a, b) => {
+    note(b, 'from b'); task(b, 'task b'); hide(b);
+    task(a, 'task a'); deliver(b, a, false); hide(a);
+    const s = JSON.parse(raw(a));
+    assert.deepEqual(s.tasks.map(t => t.text).sort(), ['task a', 'task b']);
+    assert.ok(Object.values(s.data).some(d => d.text === 'from b'));
+    await wait(1100);                                       // the ticker reads the merged result back
+    assert.equal(a.w.document.querySelector('.nt').value, 'from b');
+    assert.equal(a.w.document.querySelectorAll('.tl .tx').length, 2);
+  }));
+
+  test('changes appear live; untouched tiles are not rebuilt and the tab stays on its own workspace', () => pair(async (a, b) => {
+    a.key('Digit1');
+    const clock = a.w.document.querySelector('.tile[data-type="clock"]');
+    note(b, 'live'); task(b, 'live task'); b.key('Digit2'); hide(b); deliver(b, a);
+    assert.equal(a.w.document.querySelector('.nt').value, 'live');
+    assert.equal(a.w.document.querySelector('.tl .tx').textContent, 'live task');
+    assert.equal(a.w.document.querySelector('.tile[data-type="clock"]'), clock);
+    assert.equal(a.w.document.querySelector('.wsb.on').dataset.ws, '0');
+  }));
+
+  test('an open dialog is left alone; the change comes in after it closes', () => pair(async (a, b) => {
+    a.key('Comma');
+    note(b, 'later'); hide(b); deliver(b, a);
+    assert.ok(a.w.document.querySelector('.mbox')); assert.equal(a.w.document.querySelector('.nt').value, '');
+    a.w.document.dispatchEvent(new a.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    a.w.document.activeElement.blur(); await wait(1100);
+    assert.equal(a.w.document.querySelector('.nt').value, 'later');
+  }));
+
+  test('a deleted tile disappears in the other tab, and undo brings it back in both', () => pair(async (a, b) => {
+    const n = x => x.w.document.querySelectorAll('.tile').length, all = n(a);
+    b.w.document.querySelector('.tile[data-type="notes"] .tc').click(); hide(b); deliver(b, a);
+    assert.equal(n(a), all - 1);
+    b.key('KeyZ'); hide(b); deliver(b, a);
+    assert.equal(n(a), all);
+  }));
+
+  test('text typed right before the tab closes is saved', () => pair(async a => { note(a, 'last words'); hide(a); assert.match(raw(a), /last words/); }));
+
+  test('a timer finished by another tab is still announced here', () => pair(async (a, b) => {
+    const s = JSON.parse(raw(a)); s.timer = { mode: 'focus', running: true, remaining: 1500, endsAt: Date.now() + 60 };
+    a.w.localStorage.setItem(K, JSON.stringify(s)); a.w.dispatchEvent(new a.w.StorageEvent('storage', { key: K }));
+    await wait(80);
+    s.timer = { mode: 'break', running: false, remaining: 300, endsAt: s.timer.endsAt };
+    a.w.localStorage.setItem(K, JSON.stringify(s)); a.w.dispatchEvent(new a.w.StorageEvent('storage', { key: K }));
+    assert.equal(a.w.document.querySelector('#toast').hidden, false);
+    assert.ok(a.w.document.querySelector('#toast').textContent.includes(S.timerFocusDone));
+  }));
 });

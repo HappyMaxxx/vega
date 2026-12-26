@@ -45,9 +45,26 @@ for (const t of Object.keys(META)) MODULES[t] = { ...META[t], title: S.mod[t] };
 /* ═════════════ state + persistence (localStorage: synchronous, no flicker) ═════════════ */
 let state = VEGA.state.load(localStorage);
 let saveT = 0;
-const flush = () => { clearTimeout(saveT); try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* storage full or blocked */ } };
-const save = () => { clearTimeout(saveT); saveT = setTimeout(flush, 150); };
-addEventListener('pagehide', flush);
+// Several VEGA tabs share one storage key, so a tab must never write its own copy over newer data from another tab.
+// `base` is this tab's state as of its last write or read, `lastRaw` the stored text it knows about: with no changes
+// here nothing is written, and if the stored text is not the one we know, only our own changes are merged into it.
+// syncIn() (further down) is the other direction: it brings another tab's changes into this one.
+let base = JSON.stringify(state), lastRaw = null;
+try { lastRaw = localStorage.getItem(KEY); if (lastRaw !== base) { localStorage.setItem(KEY, base); lastRaw = base; } } catch { /* storage full or blocked */ }
+const readStored = raw => { try { const j = JSON.parse(raw); return j && Array.isArray(j.ws) && j.ws.length ? VEGA.state.normalize(j) : null; } catch { return null; } };
+const flush = replace => {
+  clearTimeout(saveT);
+  const cur = JSON.stringify(state);
+  if (cur === base && replace !== true) return;
+  try {
+    const raw = localStorage.getItem(KEY);
+    const theirs = replace !== true && raw && raw !== lastRaw ? readStored(raw) : null;
+    localStorage.setItem(KEY, theirs ? JSON.stringify(VEGA.state.merge3(JSON.parse(base), state, theirs)) : cur);
+    base = cur; lastRaw = theirs ? null : cur;                 // null: the merged text still has to be read back by syncIn()
+  } catch { /* storage full or blocked */ }
+};
+const save = () => { clearTimeout(saveT); saveT = setTimeout(() => flush(), 150); };
+addEventListener('pagehide', () => { for (const r of tiles.values()) if (r.api.commit) r.api.commit(); flush(); });
 
 const ws = () => state.ws[state.active];
 const visible = () => ws().items.filter(i => MODULES[i.type]);   // unknown types stay in data but are not drawn
@@ -275,6 +292,54 @@ function renderAll() {
   renderBar();
   cancelAnimationFrame(animT);
   animT = requestAnimationFrame(() => { animT = requestAnimationFrame(() => field.classList.remove('no-anim')); });
+}
+
+// Bring in what another VEGA tab has stored. Tiles that did not change keep running untouched, and nothing is redrawn
+// while the user is in the middle of something here: the once-a-second ticker simply tries again later.
+const busyHere = () => !!layer || !ph.hidden || (document.hasFocus() && isTyping(document.activeElement));
+function syncIn() {
+  let raw = null;
+  try { raw = localStorage.getItem(KEY); } catch { /* blocked */ }
+  if (!raw || raw === lastRaw || busyHere()) return;
+  const theirs = readStored(raw);
+  if (!theirs) return;
+  for (const r of tiles.values()) if (r.api.commit) r.api.commit();      // text typed here counts as our change
+  const { same, merge3, normalize } = VEGA.state;
+  const prev = state, wsId = ws().id, next = normalize(merge3(JSON.parse(base), prev, theirs));
+  const at = next.ws.findIndex(w => w.id === wsId);
+  if (at >= 0) next.active = at;                                         // each tab stays on its own workspace
+  theirs.active = next.active;
+  const old = new Map(prev.ws.flatMap(w => w.items.map(i => [i.id, i])));
+  for (const w of next.ws) w.items = w.items.map(i => same(old.get(i.id), i) ? old.get(i.id) : i);   // live tiles hold these objects
+  state = next; base = JSON.stringify(theirs); lastRaw = raw;
+  if (JSON.stringify(state) !== base) save();
+
+  const a = document.activeElement, holder = [...tiles.values()].find(r => r.body.contains(a));
+  const s = state.settings, p = prev.settings;
+  if (!same(s, p)) {
+    VEGA.applyTheme(s.theme, s.accent);
+    if (['bg', 'bgFit', 'bgLocal', 'bgSharpen'].some(k => s[k] !== p[k])) applyBg();
+  }
+  const its = visible();
+  if (!same(s, p) || its.length !== tiles.size || its.some(i => !tiles.has(i.id))) renderAll();
+  else {
+    for (const it of its) {
+      const rec = tiles.get(it.id);
+      if (rec.it === it && same(prev.data[it.id], state.data[it.id])) continue;
+      const after = rec.el.nextSibling;
+      if (rec.api.destroy) rec.api.destroy();
+      rec.el.remove();
+      field.insertBefore(buildTile(it).el, after);
+    }
+    setFocus(focusId); layoutAll(); renderBar();
+    if (!same(prev.tasks, state.tasks)) refresh('tasks');
+  }
+  // the other tab may have closed a finished timer before our own ticker saw it: still tell the user here
+  const was = prev.timer;
+  if (was.running && Date.now() >= was.endsAt && !state.timer.running && state.timer.mode !== was.mode) timerDone(was.mode);
+  if (!same(was, state.timer)) tickAll();
+  // a redraw drops focus: put the keyboard back inside the tile it was in, so typing does not turn into hotkeys
+  if (holder && document.activeElement !== a && tiles.has(holder.it.id)) enterTile(holder.it.id);
 }
 
 function addTile(type) {
@@ -532,11 +597,11 @@ function beep() {
     });
   } catch { /* audio blocked until the first interaction */ }
 }
+function timerDone(m) { beep(); toast(m === 'focus' ? S.timerFocusDone : S.timerBreakDone); }
 function tickAll() {
   const t = state.timer;
   if (t.running && Date.now() >= t.endsAt) {
-    beep();
-    toast(t.mode === 'focus' ? S.timerFocusDone : S.timerBreakDone);
+    timerDone(t.mode);
     t.mode = t.mode === 'focus' ? 'break' : 'focus'; t.running = false; t.remaining = timerLen(t.mode); save();
   }
   const left = timerLeft();
@@ -811,7 +876,8 @@ function resolveOldLinkGroups(cfg) {
 function migrateLinksCfg(it) {
   if (ownsLinkGroups(it.cfg.groups)) return;
   const selected = resolveOldLinkGroups(it.cfg);
-  it.cfg.groups = selected.map(sg => ({ id: W.newGroupId(), name: sg.name, links: sg.links.map(l => ({ ...l })) }));
+  // ids come from the source group, not at random: two tabs migrating at once must agree, or merging them doubles every group
+  it.cfg.groups = selected.map(sg => ({ id: 'g' + sg.id, name: sg.name, links: sg.links.map(l => ({ ...l })) }));
   delete it.cfg.tab;
   save();
 }
@@ -863,7 +929,7 @@ MODULES.links.render = (body, ctx) => {
       const linksEd = listEditor(g.links, l => {
         const lname = mkText(S.lc.linkName, l.name, S.lc.linkName, 60);
         const url = h('input', { class: 'fi', type: 'url', value: l.url || '', placeholder: S.lc.linkUrl, 'aria-label': S.lc.linkUrl });
-        const lcolor = mkSel(S.lc.color, W.LINK_COLORS.map(v => [v, v ? S.lc.colors[v] : S.lc.colorAuto]), l.color || '');
+        const lcolor = mkSel(S.lc.linkColor, W.LINK_COLORS.map(v => [v, v ? S.lc.colors[v] : S.lc.colorAuto]), l.color || '');
         return { el: h('div', { class: 'led-f lk-f' }, lname, url, lcolor), read: () => ({ name: lname.value.trim(), url: url.value.trim(), color: lcolor.value }), focus: () => lname.focus() };
       }, () => ({ name: '', url: '', color: '' }), W.LINKS_PER_GROUP_MAX);
       return {
@@ -2596,7 +2662,7 @@ function importData() {
       const j = JSON.parse(await i.files[0].text());
       if (!j || j.v !== 1 || !Array.isArray(j.ws) || !Array.isArray(j.groups)) throw new Error('format');
       backupNow();
-      state = VEGA.state.normalize(j); flush(); applyBg(); renderAll(); toast(S.imported);
+      state = VEGA.state.normalize(j); flush(true); applyBg(); renderAll(); toast(S.imported);
     } catch { toast(S.importBad); }
   };
   i.click();
@@ -2738,7 +2804,7 @@ function openSettings() {
     isExt ? h('div', { class: 'note' }, S.focusNote) : null,
     h('h3', { text: S.setData }),
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: exportData }, S.export), h('button', { class: 'btn', onclick: importData }, S.import),
-      h('button', { class: 'btn', onclick: () => { if (confirm(S.resetConfirm)) { committed = true; backupNow(); state = VEGA.state.normalize(null); flush(); applyBg(); closeLayer(); renderAll(); } } }, S.resetAll)),
+      h('button', { class: 'btn', onclick: () => { if (confirm(S.resetConfirm)) { committed = true; backupNow(); state = VEGA.state.normalize(null); flush(true); applyBg(); closeLayer(); renderAll(); } } }, S.resetAll)),
   ], [h('button', { class: 'btn', onclick: closeLayer }, S.cancel), h('button', { class: 'btn main', onclick: apply }, S.save)]);
   layer.onClose = () => {
     if (committed) return;
@@ -2915,6 +2981,8 @@ focusPageFix();
 renderAll();
 tickAll();
 if (/[?&#]settings\b/.test(location.search + location.hash)) { history.replaceState(null, '', location.pathname); openSettings(); }
-setInterval(tickAll, 1000);
+setInterval(() => { syncIn(); tickAll(); }, 1000);
+addEventListener('storage', e => { if (e.key === KEY) syncIn(); });
+addEventListener('pageshow', e => { if (e.persisted) syncIn(); });   // back from the back/forward cache: storage events were missed
 if (isExt && api.permissions) api.permissions.contains({ permissions: ['tabs', 'bookmarks', 'history'] }).then(v => { hasPerms = v; }).catch(() => {});
 })();

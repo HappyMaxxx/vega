@@ -284,7 +284,7 @@ const S = {
   lc: {
     groups: 'Groups', groupName: 'Group name', layout: 'Layout', layouts: { columns: 'Columns', list: 'One column', chips: 'Chips (compact)' },
     cols: 'Columns', colsAuto: 'Automatic', icons: 'Link marker', iconsOpt: { dot: 'Coloured dot', letter: 'First letter', none: 'None' },
-    size: 'Text size', sizes: { small: 'Small', normal: 'Normal', large: 'Large' }, color: 'Heading colour', colorAuto: 'Theme default',
+    size: 'Text size', sizes: { small: 'Small', normal: 'Normal', large: 'Large' }, color: 'Heading colour', linkColor: 'Link colour', colorAuto: 'Theme default',
     colors: { accent: 'Accent', green: 'Green', aqua: 'Aqua', blue: 'Blue', purple: 'Purple', yellow: 'Yellow', hot: 'Highlight', red: 'Red' },
     headers: 'Show group names', newTab: 'Open links in a new tab', linkName: 'Name', linkUrl: 'Address (https://…)',
     importGroup: 'Import a group from another tile', importBtn: 'Import',

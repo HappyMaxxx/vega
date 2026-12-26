@@ -46,6 +46,11 @@ list of standing constraints, not a replacement for them.
   drop unknown fields, never change storage keys, never wipe user data.
 - Persistence is `localStorage` only, with one exception: local wallpaper
   files go in IndexedDB (too large for localStorage).
+- Several tabs share one storage key: never write `state` to storage
+  directly, go through `save()` / `flush()` (they merge with what another
+  tab stored; `syncIn()` reads it back). Anything created automatically in
+  every tab (e.g. a migration) needs deterministic ids, or merging two tabs
+  duplicates it.
 - Instant render from local storage on a new tab; no work that delays
   first paint; respect `prefers-reduced-motion`.
 - Colours come from theme tokens (`themes.css`); literal colours elsewhere
@@ -109,11 +114,9 @@ keyboard modes, theme contrast (WCAG AA), widget pure-logic tests, widget
 jsdom behaviour tests, and hygiene checks (no personal data, all-English
 UI strings, `widgets.js` stays DOM-free).
 
-**This sandbox has no `node`/`npm`/`zip` binaries.** Verify changes by
-careful manual review (brace/paren balance, tracing logic by hand against
-existing passing tests) and say so explicitly — do not claim a test run
-happened if it didn't. Release zips are built with Python's built-in
-`zipfile` module as a substitute for `zip`/`web-ext`.
+`node`, `npm` and `zip` are available here (Node 24): run the tests after
+every change and report the real result. If they are ever missing, say so
+explicitly — do not claim a test run happened if it didn't.
 
 ## Releases
 
@@ -132,7 +135,7 @@ See `CONTRIBUTING.md` → Releases for the authoritative steps. Key points:
   never committed.
 - Keep the gecko add-on id and `data_collection_permissions` unchanged.
 
-## Current state (as of 2026-12-01)
+## Current state (as of 2026-12-26)
 
 0.7.0 shipped (finalized in commit `c2addd9`): Links tiles now own their
 groups independently (in-page editor, no JSON), plus three new widgets —
@@ -157,7 +160,7 @@ up literally in headlines. It now decodes any numeric reference (decimal
 or hex, including emoji outside the basic plane) and a wider set of
 common named entities.
 
-0.7.3 is not yet committed: a brand-new Links tile (`addTile` in
+0.7.3 shipped (commit `9fcf7ec`): a brand-new Links tile (`addTile` in
 `app.js`) used to come in pre-filled with every group from every other
 tile, because the one-time pre-0.7 migration could not tell "genuinely
 unmigrated" apart from "just created today" — both start with no
@@ -166,7 +169,13 @@ empty group list, so the migration correctly leaves it alone and it
 opens blank. Also added: Configure's "Import a group from another tile"
 picker, to copy a group (with its links) in from any other Links tile
 instead of retyping it by hand. No new permissions, no data-model
-changes. `vega-0.7.3.zip` is built.
+changes.
+
+0.7.4 is not yet committed: open tabs no longer overwrite each other's
+data (`merge3` in `state.js`, `flush`/`syncIn` in `app.js`), notes typed
+right before a tab closes are saved, each link's colour picker has its own
+label, and five stale/failing tests are fixed. No new permissions, no
+data-model changes. `zip/vega-0.7.4.zip` is built.
 
 Next up, per `docs/WIDGETS.md`'s Planned section / Checklist (unscheduled,
 pick based on what the user asks for next): more outage sources, GitHub

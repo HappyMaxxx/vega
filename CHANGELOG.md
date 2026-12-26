@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.4
+
+### Fixed
+- **Two open VEGA tabs no longer overwrite each other's data.** Every tab kept its own copy of the board and wrote all of it back when it was closed, so closing an old tab could silently undo a note, task or layout change made in a newer one. A tab now writes only when something changed in it, merges its own changes into whatever another tab has stored, and picks up the other tab's changes by itself (without interrupting typing, an open dialog or a drag). Each tab stays on its own workspace.
+- **Notes: text typed in the last moment before a tab closes is saved.**
+- **Links, *Configure…*: the colour picker of each link is now labelled "Link colour"** for screen readers; it used to share the "Heading colour" label with the tile-wide setting.
+
 ## 0.7.3
 
 ### Added

@@ -120,7 +120,37 @@ function load(storage) {
   return normalize(parsed);
 }
 
-const out = { KEY, BACKUP, BAD, REV, uid, defaults, normalize, load };
+// Three-way merge of plain JSON, for two open tabs that both changed the state. `base` is what this tab last agreed on
+// with storage, `mine` is this tab now, `theirs` is what another tab stored since. Whatever only one side changed is
+// taken from that side; if both changed the same value, mine wins. Objects merge by key and lists of things with ids
+// by id; something deleted on one side but edited on the other is kept, because losing data is the worse mistake.
+const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+const byId = a => Array.isArray(a) && a.every(x => isObj(x) && typeof x.id === 'string' && x.id) ? new Map(a.map(x => [x.id, x])) : null;
+function merge3(base, mine, theirs) {
+  if (same(mine, theirs) || same(base, theirs)) return mine;
+  if (same(base, mine)) return theirs;
+  const mergeMaps = (b, m, t, keys) => {
+    const out = [];
+    for (const k of keys) {
+      if (m.has(k) && t.has(k)) out.push([k, merge3(b.get(k), m.get(k), t.get(k))]);
+      else {
+        const only = m.has(k) ? m.get(k) : t.get(k);
+        if (!b.has(k) || !same(b.get(k), only)) out.push([k, only]);     // added here, or edited after the other side deleted it
+      }
+    }
+    return out;
+  };
+  if (isObj(mine) && isObj(theirs)) {
+    const [b, m, t] = [isObj(base) ? base : {}, mine, theirs].map(o => new Map(Object.entries(o)));
+    return Object.fromEntries(mergeMaps(b, m, t, new Set([...t.keys(), ...m.keys()])));
+  }
+  const m = byId(mine), t = byId(theirs), b = byId(base) || new Map();
+  if (!m || !t) return mine;
+  const reordered = !same([...b.keys()].filter(k => m.has(k)), [...m.keys()].filter(k => b.has(k)));
+  return mergeMaps(b, m, t, new Set(reordered ? [...m.keys(), ...t.keys()] : [...t.keys(), ...m.keys()])).map(e => e[1]);
+}
+
+const out = { KEY, BACKUP, BAD, REV, uid, defaults, normalize, load, same, merge3 };
 (g.VEGA = g.VEGA || {}).state = out;
 if (typeof module !== 'undefined' && module.exports) module.exports = out;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
