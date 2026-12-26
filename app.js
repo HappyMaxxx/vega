@@ -985,6 +985,97 @@ MODULES.board.render = (body, ctx) => {
     enter: id => { inner = it.id; if (!focus(byId(id) || byId(cur) || root.querySelector('.bd-k'))) cols[0].inp.focus(); } };
 };
 
+/* ═════════════ GitHub: reviews, your pull requests, your issues ═════════════
+   The token lives under its own key, outside the board's data: it is never exported, copied into a backup or shared between
+   tiles' settings. The answer is cached once for all tiles and tabs. */
+const GHKEY = 'hud.gh', GHTOKEN = 'hud.gh.token', GH_TTL = 5 * 60e3;
+let ghBusy = null, ghFail = null;                                         // ghFail: { kind, until }; no request before `until` unless asked for
+const ghGetToken = () => { try { return W.ghToken(localStorage.getItem(GHTOKEN)); } catch { return ''; } };
+function ghSetToken(v) {
+  try { localStorage.removeItem(GHKEY); if (v) localStorage.setItem(GHTOKEN, v); else localStorage.removeItem(GHTOKEN); } catch { /* storage blocked */ }
+  ghFail = null;
+}
+async function askGitHub(token) {
+  const fail = (kind, until) => Object.assign(new Error(kind), { kind, until });
+  let r;
+  try { r = await fetch(W.GH_API, { method: 'POST', credentials: 'omit', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ query: W.GH_QUERY }) }); } catch { throw fail('net', Date.now() + GH_TTL); }
+  if (r.status === 401) throw fail('auth', Infinity);
+  if (r.status === 403 || r.status === 429) { const s = +r.headers.get('retry-after') * 1e3, left = r.headers.get('x-ratelimit-remaining') === '0' ? +r.headers.get('x-ratelimit-reset') * 1e3 - Date.now() : 0; throw fail('limit', Date.now() + clamp(s || left || 0, 10 * 60e3, 60 * 60e3)); }
+  const data = r.ok ? W.ghParse(await r.json().catch(() => null)) : null;
+  if (!data) throw fail('net', Date.now() + GH_TTL);
+  return { t: Date.now(), ...data, partial: data.partial || /^partial/.test(r.headers.get('x-github-sso') || '') };
+}
+function loadGitHub(force) {
+  const token = ghGetToken(), c = VEGA.notices.github(), now = Date.now();
+  if (!token || (!force && ((c && now - c.t < GH_TTL) || (ghFail && ghFail.until > now)))) return Promise.resolve();
+  if (!ghBusy) ghBusy = askGitHub(token).then(d => { if (ghGetToken() !== token) return; ghFail = null; try { localStorage.setItem(GHKEY, JSON.stringify(d)); } catch { /* storage full */ } }, e => { if (ghGetToken() === token) ghFail = { kind: e.kind || 'net', until: e.until || now + GH_TTL }; })
+    .then(() => { ghBusy = null; refresh('github'); syncBell(); });
+  return ghBusy;
+}
+const GH_LOOK = { fail: ['✕', 'red'], changes: ['±', 'orange'], conflict: ['!', 'orange'], ready: ['✓', 'green'], review: ['●', 'blue'], running: ['◌', 'yellow'], passed: ['✓', 'fg'], open: ['○', 'fg'], draft: ['○', 'dim'] };
+
+MODULES.github.render = (body, ctx) => {
+  const it = ctx.it, L = S.gh, root = h('div', { class: 'gh' }), cfg = () => W.githubCfg(it.cfg);
+  body.append(root);
+  let sig = '', min = 0;
+  const toTask = (k, p) => {
+    if (state.tasks.some(t => !t.done && typeof t.note === 'string' && t.note.includes(p.url))) return toast(L.taskAlready);
+    state.tasks.push({ ...W.newTask({ text: L.taskText[k](p.title), pri: '', due: '', tags: [] }, uid()), note: p.url }); tasksChanged(); toast(S.taskAdded);
+  };
+  const row = (k, p) => {
+    const s = k === 'mine' ? W.ghState(p) : k === 'reviews' ? (p.ci === 'fail' ? 'fail' : 'review') : 'open', [sign, hue] = GH_LOOK[s], a = h('a', { class: 'gh-a', href: safeUrl(p.url), target: '_blank', rel: 'noopener noreferrer', 'data-k': k, 'data-id': p.id },
+      h('i', { 'aria-hidden': 'true', text: sign }), h('span', { class: 'gh-x' }, h('b', { text: p.title }), h('small', { text: [k === 'mine' ? L.states[s] : k === 'reviews' && s === 'fail' ? L.states.fail : '', `${p.repo} #${p.n}`, k === 'reviews' && p.by ? L.by(p.by) : '', rssRelTime(p.at)].filter(Boolean).join(' · ') })));
+    a.style.setProperty('--c', `var(--${hue})`);
+    return h('div', { class: 'gh-w' }, a, h('button', { class: 'gh-t', type: 'button', tabindex: '-1', title: L.task, 'aria-label': `${L.task}: ${p.title}`, onclick: () => toTask(k, p) }, '+'));
+  };
+  const draw = () => {
+    const had = document.activeElement && root.contains(document.activeElement) ? document.activeElement.dataset.id || '' : null, at = [...root.querySelectorAll('.gh-a')].indexOf(document.activeElement);
+    const data = VEGA.notices.github(), token = ghGetToken(), err = ghFail && L.errors[ghFail.kind];
+    sig = JSON.stringify([data, !!token, ghFail]); min = Math.floor(Date.now() / 6e4);
+    if (!token || !data) {
+      ctx.setStatus('');
+      root.replaceChildren(h('div', { class: 'gh-0' }, h('p', { text: !token ? L.start : err || L.loading }), !token ? h('button', { class: 'btn main', type: 'button', onclick: configure }, L.connect) : err ? h('button', { class: 'btn', type: 'button', onclick: ghFail.kind === 'auth' ? configure : () => loadGitHub(true) }, ghFail.kind === 'auth' ? L.newToken : L.retry) : null));
+      if (had !== null) { const b = root.querySelector('.btn'); if (b) b.focus(); }
+      return;
+    }
+    const view = W.ghView(data, cfg()), count = k => { const v = view.find(x => x.k === k); return v ? v.items.length : 0; }, need = (view.find(x => x.k === 'mine') || { items: [] }).items.filter(p => ['fail', 'changes', 'conflict', 'ready'].includes(W.ghState(p))).length;
+    ctx.setStatus(count('reviews') ? `${count('reviews')} ${L.short.reviews}` : need ? L.attention(need) : '');
+    root.replaceChildren(...[
+      err || data.partial ? h('div', { class: 'gh-e' }, h('span', { text: err || L.partial }), err ? h('button', { class: 'btn', type: 'button', onclick: ghFail.kind === 'auth' ? configure : () => loadGitHub(true) }, ghFail.kind === 'auth' ? L.newToken : L.retry) : null) : null,
+      h('div', { class: 'gh-c' }, view.map(({ k, items, more }) => h('span', {}, h('b', { text: items.length + (more ? '+' : '') }), h('small', { text: k === 'issues' ? L.short.issues(items.length) : L.short[k] })))),
+      h('div', { class: 'gh-l' }, view.map(({ k, items, more }) => h('section', {}, h('h3', {}, h('span', { text: L.parts[k] }), h('small', { text: items.length ? items.length + (more ? '+' : '') : '' })), items.length ? items.map(p => row(k, p)) : h('p', { text: L.none[k] }),
+        more ? h('a', { class: 'gh-m', href: 'https://github.com/' + { reviews: 'pulls/review-requested', mine: 'pulls', issues: 'issues/assigned' }[k], target: '_blank', rel: 'noopener noreferrer' }, L.more) : null))),
+    ].filter(Boolean));
+    if (had !== null) { const as = [...root.querySelectorAll('.gh-a')], a = as.find(x => x.dataset.id === had) || as[Math.min(Math.max(at, 0), as.length - 1)]; if (a) a.focus(); }
+  };
+  const configure = () => {
+    const c = cfg(), had = ghGetToken(), data = VEGA.notices.github(), name = mkText(S.cf.name, c.name, S.cf.namePh, 40), only = mkText(L.only, c.only.join(', '), L.onlyPh, 1000), parts = Object.fromEntries(W.GH_PARTS.map(k => [k, mkChk(c[k])])), err = h('div', { class: 'note', role: 'alert' });
+    const token = h('input', { class: 'fi', type: 'password', placeholder: had ? L.tokenKept : L.tokenPh, 'aria-label': L.token, autocomplete: 'off', spellcheck: 'false' }), link = (u, t) => h('a', { class: 'btn', href: u, target: '_blank', rel: 'noopener noreferrer' }, t);
+    cfgModal(MODULES.github.title, [fld(L.token, token), err,
+      had ? h('div', { class: 'row' }, h('span', { class: 'note', text: L.connected(data && data.login) }), h('button', { class: 'btn', type: 'button', onclick: () => { ghSetToken(''); closeLayer(); refresh('github'); syncBell(); toast(L.disconnected); } }, L.disconnect)) : null,
+      h('div', { class: 'row' }, h('span', { class: 'note', text: L.make }), link('https://github.com/settings/personal-access-tokens/new?name=VEGA&pull_requests=read&issues=read&statuses=read', L.fine), link('https://github.com/settings/tokens/new', L.classic)),
+      h('div', { class: 'note', text: L.help }), h('div', { class: 'note', text: L.kept }), h('h3', { text: L.show }), ...W.GH_PARTS.map(k => chkRow(L.parts[k], parts[k])), fld(L.only, only), h('div', { class: 'note', text: L.onlyNote }), fld(S.cf.name, name)], () => {
+      const v = token.value.trim(); if (v && !W.ghToken(v)) { err.textContent = L.badToken; token.focus(); return; }
+      const list = W.githubCfg({ only: only.value }).only;
+      applyCfg(it, ctx, { name: name.value.trim(), only: list.length ? list : undefined, ...Object.fromEntries(W.GH_PARTS.map(k => [k, parts[k].checked ? undefined : false])) });
+      if (v) ghSetToken(v);
+      closeLayer(); draw(); syncBell(); loadGitHub(!!v);
+    });
+  };
+  root.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const as = [...root.querySelectorAll('.gh-a')], i = as.indexOf(e.target), dir = DIRS[e.code];
+    if (e.code === 'KeyR') { e.preventDefault(); loadGitHub(true); }
+    else if (i >= 0 && (dir === 'u' || dir === 'd')) { e.preventDefault(); as[clamp(i + (dir === 'd' ? 1 : -1), 0, as.length - 1)].focus(); }
+    else if (i >= 0 && e.code === 'KeyT') { e.preventDefault(); as[i].nextElementSibling.click(); }
+  });
+  draw(); loadGitHub(false);
+  const iv = setInterval(() => loadGitHub(false), 60e3);
+  return { refresh: draw, configure, destroy: () => clearInterval(iv), links: () => { if (JSON.stringify([VEGA.notices.github(), !!ghGetToken(), ghFail]) !== sig) draw(); }, tick: () => { if (Math.floor(Date.now() / 6e4) !== min) draw(); },
+    extra: () => ghGetToken() ? [{ label: L.refresh, hint: '', run: () => loadGitHub(true) }] : [],
+    enter: () => { const a = root.querySelector('.gh-a, .btn'); if (!a) return false; a.focus(); if (document.activeElement !== a) return false; } };      // a tiny tile shows only the numbers
+};
+
 /* ═════════════ calendar: the month, what is coming, and the next event ═════════════ */
 const CALKEY = 'hud.cal', CAL_TTL = 15 * 60e3;
 const calCache = () => VEGA.notices.events();
@@ -2007,7 +2098,7 @@ const N = VEGA.notices;
 let bellSig = '', bellList = [];
 // Work the list out again and bring everything that shows it up to date: after every save, once a minute, and after a sync.
 function syncBell() {
-  bellList = W.notices(state, new Date(), N.events());
+  bellList = W.notices(state, new Date(), N.events(), N.github());
   const sig = JSON.stringify(bellList), fresh = bellList.filter(n => n.fresh).length, b = $('#bell');
   for (const r of tiles.values()) if (r.api.links) r.api.links();       // a habit marked anywhere moves its goal
   if (sig === bellSig && b.firstChild) return;
@@ -2050,11 +2141,11 @@ function goTo(to) {
 function openBell() {
   const again = layer && layer.bell; closeLayer(); if (again) return;
   const L = S.nt, box = h('div', { class: 'nt-p', role: 'dialog', 'aria-label': L.title }), opener = document.activeElement;
-  let list = W.notices(state, new Date(), N.events());
+  let list = W.notices(state, new Date(), N.events(), N.github());
   const news = new Set(list.filter(n => n.fresh).map(n => n.id));                // stays marked as new while the panel is open
   const draw = () => {
     const now = new Date(), row = N.rowOf(box), held = document.activeElement.dataset.id;
-    list = W.notices(state, now, N.events()).map(n => ({ ...n, fresh: news.has(n.id) }));
+    list = W.notices(state, now, N.events(), N.github()).map(n => ({ ...n, fresh: news.has(n.id) }));
     const habits = N.habits(state, now, x => { bumpHabit(x.tile, x.own); draw(); });
     box.replaceChildren(...[
       h('div', { class: 'nt-t' }, h('b', { text: L.title }), list.length ? h('button', { class: 'btn', type: 'button', onclick: () => clearNotices(list, () => { if (box.isConnected) draw(); }) }, L.clearAll) : null,
@@ -2079,7 +2170,7 @@ MODULES.inbox.render = (body, ctx) => {
   const id = ctx.it.id, box = h('div', { class: 'nt-w' }); body.append(box);
   let sig = '';
   const draw = () => {
-    const list = W.notices(state, new Date(), N.events()), row = N.rowOf(box), next = JSON.stringify(list);
+    const list = W.notices(state, new Date(), N.events(), N.github()), row = N.rowOf(box), next = JSON.stringify(list);
     if (next === sig) return;
     sig = next;
     ctx.setStatus(list.length ? String(list.length) : '');
@@ -2089,11 +2180,11 @@ MODULES.inbox.render = (body, ctx) => {
   };
   draw();
   // on screen and looked at: moving onto the list counts as seeing it
-  const seen = () => { const ids = W.notices(state, new Date(), N.events()).filter(n => n.fresh).map(n => n.id); if (ids.length) inbox('seen', ids); };
+  const seen = () => { const ids = W.notices(state, new Date(), N.events(), N.github()).filter(n => n.fresh).map(n => n.id); if (ids.length) inbox('seen', ids); };
   box.addEventListener('focusin', seen); box.addEventListener('pointerleave', seen);
   return {
     refresh: draw, configure: () => { openSettings(); const t = $('#set-notify'); if (t && t.scrollIntoView) t.scrollIntoView(); },
-    extra: () => [...(W.collect(state).habits.length ? [{ label: S.rv.short, hint: '', run: () => openReview() }] : []), ...(W.notices(state, new Date(), N.events()).length ? [{ label: S.nt.clearAll, hint: '', run: () => clearNotices(W.notices(state, new Date(), N.events()), draw) }] : [])],
+    extra: () => [...(W.collect(state).habits.length ? [{ label: S.rv.short, hint: '', run: () => openReview() }] : []), ...(W.notices(state, new Date(), N.events(), N.github()).length ? [{ label: S.nt.clearAll, hint: '', run: () => clearNotices(W.notices(state, new Date(), N.events(), N.github()), draw) }] : [])],
     enter: () => { inner = id; if (!N.focusRow(box, 0)) { inner = null; return false; } },
   };
 };
@@ -3737,7 +3828,7 @@ function openSettings() {
     isExt ? h('div', { class: 'note' }, S.focusNote) : null,
     h('h3', { text: S.setData }),
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: exportData }, S.export), h('button', { class: 'btn', onclick: importData }, S.import),
-      h('button', { class: 'btn', onclick: () => { if (confirm(S.resetConfirm)) { committed = true; backupNow(); state = VEGA.state.normalize(null); flush(true); applyBg(); closeLayer(); renderAll(); } } }, S.resetAll)),
+      h('button', { class: 'btn', onclick: () => { if (confirm(S.resetConfirm)) { committed = true; backupNow(); state = VEGA.state.normalize(null); ghSetToken(''); flush(true); applyBg(); closeLayer(); renderAll(); } } }, S.resetAll)),
   ], [h('button', { class: 'btn', onclick: closeLayer }, S.cancel), h('button', { class: 'btn main', onclick: apply }, S.save)]);
   layer.onClose = () => {
     if (committed) return;

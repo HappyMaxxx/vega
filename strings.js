@@ -6,7 +6,7 @@ const S = {
   lang: 'en', locale: 'en-GB',
 
   // modules
-  mod: { clock: 'clock', weather: 'weather', timer: 'focus', tasks: 'tasks', notes: 'notes', links: 'links', outage: 'outages', ambient: 'sounds', rates: 'rates', countdown: 'countdown', worldclock: 'world clocks', alerts: 'alerts', daylight: 'daylight', bookmarks: 'bookmarks', rss: 'RSS reader', goals: 'goal map', habits: 'habits', inbox: 'notifications', board: 'task board', calendar: 'calendar' },
+  mod: { clock: 'clock', weather: 'weather', timer: 'focus', tasks: 'tasks', notes: 'notes', links: 'links', outage: 'outages', ambient: 'sounds', rates: 'rates', countdown: 'countdown', worldclock: 'world clocks', alerts: 'alerts', daylight: 'daylight', bookmarks: 'bookmarks', rss: 'RSS reader', goals: 'goal map', habits: 'habits', inbox: 'notifications', board: 'task board', calendar: 'calendar', github: 'GitHub' },
   addModule: 'Add',
   moduleWord: 'module',
 
@@ -71,6 +71,19 @@ const S = {
     popup: 'Add a task: call Ann !high @fri', added: (t) => `Added: ${t}`,
     tag: 'Only this tag', tagNote: 'Leave empty for every task. With a tag, new tasks added here get it by themselves.', sort: 'Order', sorts: { smart: 'What matters first', added: 'As added' },
     boardEmpty: 'Nothing here', addTo: (c) => `Add to ${c}`, moved: (c) => `Moved to ${c}`, boardKeys: 'Arrows walk the board, Shift + arrows move the card, Space moves it on, Enter opens it, I adds',
+  },
+  gh: {
+    parts: { reviews: 'Waiting for your review', mine: 'Your pull requests', issues: 'Assigned to you' }, short: { reviews: 'to review', mine: 'open', issues: (n) => n === 1 ? 'issue' : 'issues' }, attention: (n) => n === 1 ? '1 needs you' : `${n} need you`,
+    states: { fail: 'Checks failing', changes: 'Changes requested', conflict: 'Conflicts', ready: 'Ready to merge', review: 'Waiting for review', running: 'Checks running', passed: 'Checks passed', open: 'Open', draft: 'Draft' },
+    none: { reviews: 'Nobody waits for your review.', mine: 'No open pull requests.', issues: 'No issues assigned to you.' }, open: 'Open', more: 'See all on GitHub', by: (n) => `by ${n}`,
+    start: 'Reviews that wait for you, your pull requests and your issues.', connect: 'Connect GitHub', loading: 'Loading…', refresh: 'Refresh from GitHub',
+    token: 'Access token', tokenPh: 'github_pat_… or ghp_…', tokenKept: 'Connected. Paste a new token to replace it', connected: (n) => n ? `Connected as ${n}.` : 'Connected.', disconnect: 'Disconnect', disconnected: 'Token removed from this browser', badToken: 'This does not look like a GitHub token.',
+    make: 'Create a token:', fine: 'Fine-grained, read-only', classic: 'Classic',
+    help: 'Fine-grained is safer: it can only read. It covers one owner (you or one organisation), and GitHub does not let it see check runs, so most build results stay unknown. A classic token with the “repo” scope sees every repository and all checks, but it could also write to them.',
+    kept: 'The token stays in this browser, goes only to api.github.com and is never part of an export. VEGA only reads.',
+    show: 'Show', only: 'Only these', onlyPh: 'owner, owner/repository', onlyNote: 'Leave empty for everything.',
+    errors: { auth: 'GitHub did not accept the token. It may have expired.', limit: 'GitHub asked to slow down. Trying again later.', net: 'Could not reach GitHub.' }, retry: 'Retry', newToken: 'New token', partial: 'This token cannot see everything.',
+    task: 'Add to tasks (T)', taskText: { reviews: (t) => `Review: ${t}`, mine: (t) => t, issues: (t) => t }, taskAlready: 'Already in your tasks',
   },
   ca: {
     now: 'now', next: 'Next', until: (t) => `until ${t}`, inMin: (n) => n < 1 ? 'now' : n < 60 ? `in ${n} min` : n < 1440 ? `in ${Math.floor(n / 60)} h${n % 60 ? ` ${n % 60} min` : ''}` : `in ${Math.round(n / 1440)} d`, allDay: 'all day', join: 'Join', open: 'Open in the calendar', untitled: 'Busy',
@@ -247,7 +260,7 @@ const S = {
   setFocusForget: 'Hide the helper tab from "recently closed" (asks for the sessions permission)',
   focusNote: 'Works by re-opening the new tab once, so it may flicker briefly. Hotkeys then work immediately.',
   popupOpen: 'Open VEGA', popupSettings: 'Settings',
-  setNotify: 'Notifications', notifyKinds: { calendar: 'Calendar events, 10 minutes before', tasks: 'Tasks due today or late', habits: 'Habits still open', goals: 'Dates on the goal map', week: 'Weekly review', wins: 'Streak milestones', events: 'Countdowns, today and tomorrow' },
+  setNotify: 'Notifications', notifyKinds: { calendar: 'Calendar events, 10 minutes before', tasks: 'Tasks due today or late', github: 'GitHub: reviews and your pull requests', habits: 'Habits still open', goals: 'Dates on the goal map', week: 'Weekly review', wins: 'Streak milestones', events: 'Countdowns, today and tomorrow' },
   setNotifyHour: 'Evening starts at', notifyHourNote: 'Habits you have not done yet are mentioned from this hour on.', setBadge: 'Number on the toolbar button',
   setTheme: 'Theme', setAccent: 'Accent colour', accentAuto: 'Theme colour', accentReset: 'Reset accent',
   // widget settings (shared)
@@ -442,6 +455,8 @@ const S = {
       open: (f) => [f.one ? `Still open: ${f.names[0]}` : `${f.names.length} habits still open`, f.one ? 'There is time left today.' : f.names.join(', ')],
       win: (f) => [`${f.n} ${f.unit}s: ${f.name}`, 'In a row, without a miss. Well done.'],
       meet: (f) => [f.text || 'Busy', [f.mins > 0 ? `Starts in ${f.mins} min` : 'Just started', f.place].filter(Boolean).join(' · ')],
+      ghreview: (f) => [f.text, `Waiting for your review · ${f.repo} #${f.n}${f.by ? ` by ${f.by}` : ''}`], ghmany: (f) => [`${f.n} pull requests wait for your review`, f.names.join(', ') + '…'],
+      ghmine: (f) => [f.text, `${{ fail: 'Checks are failing', changes: 'Changes were requested', conflict: 'It has conflicts', ready: 'Approved and ready to merge' }[f.state]} · ${f.repo} #${f.n}`],
       task: (f) => [f.text, f.days ? `Task: ${f.days === -1 ? '1 day' : `${-f.days} days`} late.` : 'Task: due today.'],
       tasks: (f) => [`${f.n} tasks need you${f.late ? `, ${f.late} late` : ''}`, f.names.join(', ') + '…'],
       late: (f) => [f.text, `Goal map: ${f.days === -1 ? '1 day' : `${-f.days} days`} past its date. Do it, or give it a new one.`],

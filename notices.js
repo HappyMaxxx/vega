@@ -9,9 +9,10 @@ const ICONS = {
   flame: 'M8 1.5c.5 3 4 4.4 4 8a4 4 0 0 1-8 0c0-1.8.9-2.9 1.8-3.8.3 1.1.8 1.6 1.4 1.9C7 5.5 7 3.5 8 1.5z',
   check: 'M3 8.5l3.2 3.2L13 4.5', flag: 'M4 14.5v-12h8.5l-2.2 3 2.2 3H4',
   day: 'M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2v3M10.5 2v3', bars: 'M3 13.5v-4M8 13.5v-10M13 13.5V7',
+  branch: 'M4.5 5.5v5M4.5 2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM4.5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM11.5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM11.5 10.5V7a2 2 0 0 0-2-2H7.8M9.3 3.3L7.6 5l1.7 1.7',
   star: 'M8 2l1.8 3.9 4.2.5-3.1 2.9.8 4.2L8 11.4l-3.7 2.1.8-4.2L2 6.4l4.2-.5z', gear: 'M2.5 5h6M12 5h1.5M2.5 11H4M7.5 11h6M10.3 3.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6zM5.7 9.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z',
 };
-const KIND_ICON = { meet: 'day', task: 'check', tasks: 'check', must: 'flame', risk: 'flame', open: 'check', late: 'flag', today: 'flag', soon: 'flag', event: 'day', week: 'bars', win: 'star' };
+const KIND_ICON = { ghreview: 'branch', ghmany: 'branch', ghmine: 'branch', meet: 'day', task: 'check', tasks: 'check', must: 'flame', risk: 'flame', open: 'check', late: 'flag', today: 'flag', soon: 'flag', event: 'day', week: 'bars', win: 'star' };
 function icon(name) {
   const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
   s.setAttribute('viewBox', '0 0 16 16'); s.setAttribute('class', 'ic'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', ICONS[name]);
@@ -34,7 +35,8 @@ function list(items, on) {
     main.addEventListener('click', () => on.open(n));
     li.append(main);
     if (canMark(n)) { const more = (n.x ? n.x.target : n.target) > 1, b = el('button', 'nt-d', more ? '+1' : L.mark); b.title = L.markHint; b.setAttribute('aria-label', `${L.mark}: ${n.x ? n.x.name : n.names ? n.names[0] : n.text}`); b.addEventListener('click', () => on.mark(n)); li.append(b); }
-    if (n.join && /^https:\/\//i.test(n.join)) { const a = el('a', 'nt-d', S.ca.join); a.href = n.join; a.target = '_blank'; a.rel = 'noopener noreferrer'; li.append(a); }
+    const out = n.join || n.link;                                       // straight to the call, or to the pull request
+    if (out && /^https:\/\//i.test(out)) { const a = el('a', 'nt-d', n.join ? S.ca.join : S.gh.open); a.setAttribute('aria-label', `${a.textContent}: ${title}`); a.href = out; a.target = '_blank'; a.rel = 'noopener noreferrer'; li.append(a); }
     const x = el('button', 'nt-c', '×'); x.title = L.clearHint; x.setAttribute('aria-label', `${L.clear}: ${title}`); x.addEventListener('click', () => on.dismiss(n)); li.append(x);
     return li;
   }));
@@ -83,6 +85,8 @@ function mark(state, n, today) {
 }
 // Events other pages have fetched from the user's calendars; read only.
 const events = () => { try { return JSON.parse(localStorage.getItem('hud.cal')) || {}; } catch { return {}; } };
+// What the page last heard from GitHub; read only.
+const github = () => { try { return JSON.parse(localStorage.getItem('hud.gh')); } catch { return null; } };
 // The number on the toolbar button. It is set by whatever VEGA page is open, so it costs no permission and no background script.
 let shown = null;
 function badge(api, n) {
@@ -95,5 +99,5 @@ function badge(api, n) {
     if (text && css('--hot').startsWith('#')) { quiet(a.setBadgeBackgroundColor({ color: css('--hot') })); if (a.setBadgeTextColor && css('--on-hot').startsWith('#')) quiet(a.setBadgeTextColor({ color: css('--on-hot') })); }
   } catch { /* the badge is a nicety */ }
 }
-g.VEGA.notices = { icon, words, target, list, rowOf, focusRow, habits, bump, mark, events, badge };
+g.VEGA.notices = { icon, words, target, list, rowOf, focusRow, habits, bump, mark, events, github, badge };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

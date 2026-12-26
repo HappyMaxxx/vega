@@ -47,7 +47,7 @@
   const visit = to => go('vega:go', '?go=' + encodeURIComponent(to), to);
   function draw() {
     const s = read(); if (!s) return;
-    const now = new Date(), list = W.notices(s, now, N.events()), row = N.rowOf(board), held = document.activeElement && document.activeElement.dataset.id;
+    const now = new Date(), list = W.notices(s, now, N.events(), N.github()), row = N.rowOf(board), held = document.activeElement && document.activeElement.dataset.id;
     const head = (a, b) => { const e = document.createElement('h2'); e.append(a, ' ', b || ''); return e; }, note = t => { const p = document.createElement('p'); p.className = 'nt-0'; p.textContent = t; return p; };
     const habits = N.habits(s, now, x => change((st, day) => N.bump(st, x.tile, x.own, day)));
     const all = W.collect(s).habits.length, parts = [];

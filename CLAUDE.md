@@ -202,20 +202,24 @@ in `widgets.js`, drawing in `notices.js`, bell and tile in `app.js`, popup).
 Notifications are computed, never stored; only seen/cleared ids are saved.
 No new permissions.
 
-0.10.0 is not yet committed: tasks with dates, priorities, tags and notes
+0.10.0 shipped (commit `8448827`): tasks with dates, priorities, tags and notes
 (`parseTask`, `taskInfo`, `sortTasks` in `widgets.js`; one editor, `openTask`,
 in `app.js`), the task board (`board`), the calendar (`calendar`; feeds are
 parsed by `ics.js`, only expanded events are cached in `hud.cal`), and
 notifications for both. No new manifest permission: feeds use the optional
-`*://*/*` per host, like RSS. `zip/vega-0.10.0.zip` is built.
+`*://*/*` per host, like RSS.
+
+0.11.0 is not yet committed: the GitHub widget (`github`; `gh*` in
+`widgets.js`, `askGitHub`/`loadGitHub` in `app.js`). The token is under its own
+key `hud.gh.token`, never in `state`, so it is not exported or backed up: keep
+it that way. No new permissions. `zip/vega-0.11.0.zip` is built.
 
 The user is holding all versions since 0.7.4 back for one big release: keep
 building them, do not push to publish. Right before 1.0 the whole interface
 gets localized (English, Spanish, Ukrainian and three more languages).
 
 Next up, per `docs/WIDGETS.md`'s Planned section / Checklist (unscheduled,
-pick based on what the user asks for next): more outage sources, GitHub
-panel, Google Calendar
+pick based on what the user asks for next): more outage sources, Google Calendar
 and Google Tasks via OAuth, Jira panel, more for tasks (repeating, sub-tasks),
 Jira sync, recorded ambient-sound loops, radio/music player,
 wallpaper presets, recent history, quick capture, more integrations

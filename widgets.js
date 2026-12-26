@@ -1045,6 +1045,41 @@ function dayAgenda(day, events, own) {
 }
 const monthGrid = (year, month) => { const first = dayNo(`${year}-${pad(month + 1)}-01`), from = first - weekdayNo(first); return Array.from({ length: 42 }, (_, i) => noDay(from + i)); };
 
+/* ───────────── GitHub: pull requests and issues that wait for you ───────────── */
+const GH_API = 'https://api.github.com/graphql', GH_PARTS = ['reviews', 'mine', 'issues'];
+const ghSearch = (name, q, node) => `${name}:search(type:ISSUE,first:30,query:"${q} is:open archived:false sort:updated-desc"){issueCount nodes{${node}}}`;
+// One read-only request for everything the tile shows.
+const GH_QUERY = `query{viewer{login}${ghSearch('reviews', 'is:pr draft:false review-requested:@me', '...P')}${ghSearch('mine', 'is:pr author:@me', '...P')}${ghSearch('issues', 'is:issue assignee:@me', '...on Issue{id number title url updatedAt repository{nameWithOwner}author{login}}')}}
+fragment P on PullRequest{id number title url updatedAt isDraft mergeable reviewDecision headRefOid repository{nameWithOwner}author{login}statusCheckRollup{state}}`;
+const ghToken = v => { v = String(v == null ? '' : v).trim(); return /^[A-Za-z0-9_]{20,255}$/.test(v) ? v : ''; };
+const GH_CI = { SUCCESS: 'ok', FAILURE: 'fail', ERROR: 'fail', PENDING: 'wait', EXPECTED: 'wait' }, GH_REVIEW = { APPROVED: 'ok', CHANGES_REQUESTED: 'changes', REVIEW_REQUIRED: 'wait' };
+// GitHub's answer -> { login, partial, reviews, mine, issues }, each { total, items }; null when there is nothing usable in it.
+function ghParse(j) {
+  const d = isObj(j) && isObj(j.data) ? j.data : null;
+  if (!d || !GH_PARTS.some(k => isObj(d[k]))) return null;
+  const item = n => ({ id: str(n.id, 100), n: int(n.number, 0, 0, 1e9), title: str(n.title, 300), url: n.url, repo: isObj(n.repository) ? str(n.repository.nameWithOwner, 200) : '', by: isObj(n.author) ? str(n.author.login, 60) : '', at: Date.parse(n.updatedAt) || 0,
+    draft: n.isDraft === true, conflict: n.mergeable === 'CONFLICTING', review: GH_REVIEW[n.reviewDecision] || '', ci: GH_CI[isObj(n.statusCheckRollup) ? n.statusCheckRollup.state : ''] || '', sha: str(n.headRefOid, 40) });
+  const part = p => { const items = (isObj(p) && Array.isArray(p.nodes) ? p.nodes : []).filter(n => isObj(n) && n.id && /^https:\/\/github\.com\//.test(n.url)).map(item); return { total: Math.max(items.length, isObj(p) ? int(p.issueCount, 0, 0, 1e9) : 0), items }; };
+  return { login: isObj(d.viewer) ? str(d.viewer.login, 60) : '', partial: Array.isArray(j.errors) && j.errors.length > 0, ...Object.fromEntries(GH_PARTS.map(k => [k, part(d[k])])) };
+}
+// The one thing to know about a pull request, in the order you would act on it.
+const GH_STATES = ['fail', 'changes', 'conflict', 'ready', 'review', 'running', 'passed', 'open', 'draft'];
+const ghState = p => p.draft ? 'draft' : p.ci === 'fail' ? 'fail' : p.review === 'changes' ? 'changes' : p.conflict ? 'conflict' : p.ci === 'wait' ? 'running' : p.review === 'ok' ? 'ready' : p.review === 'wait' ? 'review' : p.ci === 'ok' ? 'passed' : 'open';
+function githubCfg(c) {
+  c = isObj(c) ? c : {};
+  const only = (Array.isArray(c.only) ? c.only : String(c.only || '').split(/[\s,]+/)).map(x => str(x, 140).replace(/^https:\/\/github\.com\//i, '').replace(/\/+$/, '')).filter(x => /^[\w.-]+(\/[\w.-]+)?$/.test(x)).slice(0, 30);
+  return { name: str(c.name, 40), only, ...Object.fromEntries(GH_PARTS.map(k => [k, c[k] !== false])) };
+}
+// What one tile shows: its parts, only its repositories; own pull requests by what needs doing first.
+function ghView(data, cfg) {
+  const mine = i => !cfg.only.length || cfg.only.some(o => i.repo.toLowerCase() === o.toLowerCase() || i.repo.toLowerCase().startsWith(o.toLowerCase() + '/'));
+  return GH_PARTS.filter(k => cfg[k]).map(k => {
+    const p = isObj(data) && isObj(data[k]) && Array.isArray(data[k].items) ? data[k] : { total: 0, items: [] }, items = p.items.filter(i => isObj(i) && typeof i.repo === 'string' && mine(i));
+    if (k === 'mine') items.sort((a, b) => GH_STATES.indexOf(ghState(a)) - GH_STATES.indexOf(ghState(b)) || b.at - a.at);
+    return { k, items, more: p.total > p.items.length };
+  });
+}
+
 /* ───────────── everything on the board that has a day to it: goals, habits, countdowns ───────────── */
 // All habits and goal maps of a saved state, whichever workspace they are on. A copied tile keeps its habit ids, so here
 // a habit is known by tile and id together.
@@ -1103,13 +1138,13 @@ function weekReview(board, monday, today) {
 /* ───────────── notifications: worked out from the board every time, never stored ─────────────
    Doing the thing makes its notification go away by itself, everywhere. Only what the user has seen or cleared is kept,
    by an id that names the thing and its day, so every tab and the toolbar popup agree without talking to each other. */
-const NOTIFY_KINDS = ['calendar', 'tasks', 'habits', 'goals', 'events', 'week', 'wins'];
+const NOTIFY_KINDS = ['calendar', 'tasks', 'github', 'habits', 'goals', 'events', 'week', 'wins'];
 function notifyCfg(c) {
   c = isObj(c) ? c : {};
   return { ...Object.fromEntries([...NOTIFY_KINDS, 'badge'].map(k => [k, c[k] !== false])), hour: int(c.hour, 18, 0, 23) };
 }
 const MILESTONES = { day: [7, 14, 30, 50, 100, 200, 365], week: [4, 8, 12, 26, 52] };
-function notices(state, now, cache) {
+function notices(state, now, cache, gh) {
   const cfg = notifyCfg(isObj(state) && isObj(state.settings) ? state.settings.notify : null), board = collect(state), { habits, log } = board, today = dayKey(now), wd = weekdayOf(today);
   const evening = now.getHours() >= cfg.hour, out = [], open = [];
   const add = (kind, weight, key, hue, facts) => out.push({ id: kind + ':' + key, kind, weight, hue, ...facts });
@@ -1130,7 +1165,17 @@ function notices(state, now, cache) {
     if (due.length > 4) add('tasks', 75, today, 'accent', { n: due.length, late: due.filter(x => x.i.due < today).length, names: due.slice(0, 3).map(x => x.i.text) });
     else for (const { t, i } of due) add('task', i.due < today ? 74 : 76, `${t.id}:${i.due}:${i.due < today ? 'late' : 'today'}`, i.pri === 'high' ? 'red' : 'accent', { text: i.text, days: dueDays(i.due, now), ref: t.id });
   }
-  if (cfg.calendar && cache) for (const it of (Array.isArray(state.ws) ? state.ws : []).flatMap(w => isObj(w) && Array.isArray(w.items) ? w.items : []).filter(i => isObj(i) && i.type === 'calendar'))
+  const tiles = type => (isObj(state) && Array.isArray(state.ws) ? state.ws : []).flatMap(w => isObj(w) && Array.isArray(w.items) ? w.items : []).filter(i => isObj(i) && i.type === type);
+  if (cfg.github && isObj(gh)) {
+    const got = { reviews: new Map(), mine: new Map() };
+    for (const it of tiles('github')) for (const { k, items } of ghView(gh, githubCfg(it.cfg))) if (got[k]) for (const p of items) if (!got[k].has(p.id)) got[k].set(p.id, { p, tile: it.id });
+    const reviews = [...got.reviews.values()], act = [...got.mine.values()].filter(x => ['fail', 'changes', 'conflict', 'ready'].includes(ghState(x.p)));
+    if (reviews.length > 3) add('ghmany', 72, today, 'blue', { n: reviews.length, names: reviews.slice(0, 3).map(x => x.p.title), tile: reviews[0].tile });
+    else for (const { p, tile } of reviews) add('ghreview', 72, p.id, 'blue', { text: p.title, repo: p.repo, n: p.n, by: p.by, link: p.url, tile });
+    // a new push, or another state, is news again
+    for (const { p, tile } of act.slice(0, 4)) { const s = ghState(p); add('ghmine', s === 'ready' ? 62 : 73, `${p.id}:${s}:${p.sha.slice(0, 10)}`, s === 'ready' ? 'green' : s === 'fail' ? 'red' : 'orange', { text: p.title, repo: p.repo, n: p.n, state: s, link: p.url, tile }); }
+  }
+  if (cfg.calendar && cache) for (const it of tiles('calendar'))
     for (const e of calEvents(calendarCfg(it.cfg).feeds, cache)) {
       const mins = Math.ceil((e.start - now.getTime()) / 6e4);
       if (!e.all && mins <= 10 && mins > -5 && !out.some(n => n.id === 'meet:' + e.id)) add('meet', 95, e.id, e.hue, { text: e.title, mins, start: e.start, place: e.place, join: e.join, tile: it.id });
@@ -1180,6 +1225,7 @@ const out = {
   HUES, GOAL_VIEWS, GOAL_STATES, GOAL_ORDER, goalKeyAt, goalPos, goalArea, goalKind, goalCells, goalCell, goalHue, goalSet, goalProgress, dueDays, matchIdeas, goalsCfg,
   HABITS_MAX, dayKey, addDays, habitsData, habitCount, habitLevel, habitBump, habitStats, habitWeeks, habitRuns, HABIT_RANGES, habitReport, habitAdvice, rateOf,
   TASK_STATES, TASK_SORTS, taskTag, taskInfo, taskMove, parseDay, parseTask, newTask, tasksCfg, tagged, sortTasks, placeTask, CAL_FEEDS_MAX, calUrl, calendarCfg, calEvents, boardDates, dayAgenda, monthGrid,
+  GH_API, GH_QUERY, GH_PARTS, GH_STATES, ghToken, ghParse, ghState, githubCfg, ghView,
   habitWhen, habitUnit, habitUnits, habitNow, habitDue, dayNo, mondayOf, collect, goalHabits, guessWhen, reviewWeek, weekReview, NOTIFY_KINDS, notifyCfg, notices, inboxMark,
 };
 (g.VEGA = g.VEGA || {}).w = out;

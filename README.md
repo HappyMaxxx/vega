@@ -33,7 +33,7 @@ A new tab is the page you see a hundred times a day. VEGA makes it calm, fast an
 
 | | |
 | --- | --- |
-| **Widgets** | Calendar, tasks, task board, goal map, habits, notifications, clock (7 styles), weather, focus timer, notes, link groups, power outage schedule, world clocks, countdown, currency rates, ambient sounds, air-raid alerts, daylight (sunrise/sunset), bookmarks, RSS reader. Each adapts its layout to the size you give it and has its own settings. See [docs/WIDGETS.md](docs/WIDGETS.md). |
+| **Widgets** | Calendar, tasks, task board, GitHub, goal map, habits, notifications, clock (7 styles), weather, focus timer, notes, link groups, power outage schedule, world clocks, countdown, currency rates, ambient sounds, air-raid alerts, daylight (sunrise/sunset), bookmarks, RSS reader. Each adapts its layout to the size you give it and has its own settings. See [docs/WIDGETS.md](docs/WIDGETS.md). |
 | **Workspaces** | Up to nine boards (`1`–`9`), i3-style, each with its own layout. Send a tile to another workspace with `Shift`+`1`–`9`, the tile menu, the command bar, or by dragging it onto the workspace button. |
 | **Command bar** | `/` or `Ctrl+K`. Fuzzy search over your links and commands. `! g query` searches a specific engine, `+ buy milk @tomorrow` adds a task. Typing in the wrong layout is detected. |
 | **Tile menu** | Hover a tile, or press `M`: delete, duplicate, move to a workspace, reset size. |
@@ -59,6 +59,17 @@ A new tab is the page you see a hundred times a day. VEGA makes it calm, fast an
 Tasks take a priority, tags and a date as you type: `Write the report !high #work @fri`. The **board** shows the same tasks in three columns. The **calendar** puts them next to your goal dates, countdowns and the events of any calendar that has an ICS address.
 
 **Google Calendar:** on calendar.google.com open the calendar's *Settings and sharing*, scroll to *Integrate calendar* and copy the *Secret address in iCal format*. In VEGA: calendar tile → `m` → *Configure…* → paste it. The connection is read-only. Anyone who has this address can read that calendar, so keep it private; it is part of the file when you export your data. Google can take several hours to pass changes on through it.
+
+## GitHub
+
+<p align="center"><img src="docs/img/github.png" alt="GitHub tile and its notifications" width="80%"></p>
+
+Reviews that wait for you, your pull requests sorted by what needs doing, and your issues. Connect it with a token: tile → `Enter` → *Connect GitHub*.
+
+- **Fine-grained token** (safer, read-only): give it read access to *Pull requests*, *Issues* and *Commit statuses*. It covers a single owner, and GitHub does not let such tokens see check runs, so most build results stay unknown.
+- **Classic token** with the `repo` scope: every repository and all checks, but the token itself could also write. VEGA never does.
+
+The token stays in this browser, separate from the board's data, and is not part of an export.
 
 ## Goal map and habits
 
@@ -117,7 +128,7 @@ Shortcuts are matched by physical key (`event.code`), so they work with any keyb
 | `,` | Settings |
 | `?` | Keyboard shortcuts |
 
-Inside a tile: **notes** `Enter` puts the caret in the text; **tasks** `↓`/`↑` or `j`/`k` move, `Space` ticks, `e` edits, `p` changes the priority, `x` removes, `i` types a new one; **task board** arrows walk, `Shift` + arrows move the card, `Space` sends it to the next column, `Enter` opens it, `x` removes it, `i` types a new one; **calendar** arrows choose a day, `Page Up`/`Page Down` a month, `t` goes to today, `Enter` goes to the day's list; **links** arrows or `h j k l` move to the nearest link, `Enter` opens it, `Ctrl+Enter` opens a new tab; **goal map** arrows or `h j k l` walk the cells, `Space` changes an action's status, `Enter` opens the editor (there: arrows move, typing writes, `Enter` goes to the next cell, `Delete` clears); **habits** `↑`/`↓` pick a habit, `←`/`→` pick a day, `Space` marks it, `S` opens the statistics.
+Inside a tile: **notes** `Enter` puts the caret in the text; **tasks** `↓`/`↑` or `j`/`k` move, `Space` ticks, `e` edits, `p` changes the priority, `x` removes, `i` types a new one; **task board** arrows walk, `Shift` + arrows move the card, `Space` sends it to the next column, `Enter` opens it, `x` removes it, `i` types a new one; **calendar** arrows choose a day, `Page Up`/`Page Down` a month, `t` goes to today, `Enter` goes to the day's list; **GitHub** arrows move, `Enter` opens, `t` adds to tasks, `r` refreshes; **links** arrows or `h j k l` move to the nearest link, `Enter` opens it, `Ctrl+Enter` opens a new tab; **goal map** arrows or `h j k l` walk the cells, `Space` changes an action's status, `Enter` opens the editor (there: arrows move, typing writes, `Enter` goes to the next cell, `Delete` clears); **habits** `↑`/`↓` pick a habit, `←`/`→` pick a day, `Space` marks it, `S` opens the statistics.
 
 A habit can be due every day, on chosen days, or a number of times a week, and any action on the goal map becomes one with *Track as a habit*. **Notifications** (`N`, the bell in the footer, a tile, or VEGA's toolbar button) tell you what still needs you today, and on Sunday evening the **weekly review** shows how the week went. VEGA has no background process: notifications are worked out while a VEGA page or the popup is open.
 
@@ -170,7 +181,7 @@ Firefox puts the cursor in the address bar on a new tab, so shortcuts do nothing
 
 ## Privacy and permissions
 
-VEGA collects nothing. Data stays in your browser. The ambient sounds widget streams recordings from archive.org only while a sound is playing; the rates widget contacts the source you choose; RSS and calendar tiles contact the addresses you give them. Nothing is contacted otherwise.
+VEGA collects nothing. Data stays in your browser. The ambient sounds widget streams recordings from archive.org only while a sound is playing; the rates widget contacts the source you choose; RSS and calendar tiles contact the addresses you give them; the GitHub tile contacts api.github.com once you add a token (GitHub allows this from any page, so it needs no permission). Nothing is contacted otherwise.
 
 | Permission | Required | Used for |
 | --- | --- | --- |
@@ -196,6 +207,8 @@ Where data lives:
 | `localStorage` `hud.weather` | Weather cache (15 minutes) |
 | `localStorage` `hud.outage` | Outage schedule cache (the last few schedules) |
 | `localStorage` `hud.cal` | Events of the calendars you connected, this month and the next two (15 minutes) |
+| `localStorage` `hud.gh.token` | Your GitHub token, if you added one. Never exported |
+| `localStorage` `hud.gh` | What GitHub last answered (5 minutes) |
 | IndexedDB `vega` | A local wallpaper file, if you chose one |
 
 Wallpaper files are not part of exports. Move between browsers with **Settings → Export**, then **Import** in the other browser.
@@ -250,7 +263,8 @@ See the checklist in [docs/WIDGETS.md](docs/WIDGETS.md#checklist) and the [chang
 - **0.9** Notifications (bell, tile, toolbar popup), weekly review, habit schedules, goal actions tracked as habits (shipped).
 - **0.8** Goal map (a 9×9 mandala chart with an in-place editor, hints and Ohtani's own sheet as an example) and a habit tracker (shipped).
 - **0.10** Calendar (ICS, Google Calendar through its secret address), tasks with dates, priorities and tags, a task board (shipped).
-- **Next** GitHub panel; live target positions for air-raid alerts, once a source permits reuse.
+- **0.11** GitHub: reviews, your pull requests, your issues, with notifications (shipped).
+- **Next** live target positions for air-raid alerts, once a source permits reuse.
 - **Ideas** a radio/music player, recorded sound loops.
 - **Later** Google Calendar/Tasks through sign-in, Jira panel, optional AI in the command bar (your own key, stored locally), browser sync, packaging scripts, the interface in six languages (before 1.0), config export/import as a shareable code (your whole setup — workspaces, tile layout, widget settings — packed into one string someone else can paste in to reproduce it exactly, the way CS2 shares a settings/config string).
 

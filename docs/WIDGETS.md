@@ -36,6 +36,7 @@ Sizes are grid cells (the board is 12 columns wide, 8 rows visible). A tile can 
 | Habits | `habits` | 4×4 | 2×2 | 12×12 | `data[tileId].habits` and `.log` |
 | Task board | `board` | 6×5 | 3×3 | 12×12 | `tasks` (shared) |
 | Calendar | `calendar` | 5×5 | 2×2 | 12×12 | `cfg.feeds`; cache in `hud.cal` |
+| GitHub | `github` | 4×5 | 2×2 | 8×12 | `hud.gh` (last answer), `hud.gh.token` |
 | Notifications | `inbox` | 4×4 | 2×2 | 8×12 | nothing of its own; `inbox` (seen and cleared ids), `settings.notify` |
 
 ### Goal map ✅
@@ -99,6 +100,17 @@ One list shared by every tasks tile and every board.
 The shared task list in three columns: to do, doing, done (the most recently finished first).
 - **Keys:** arrows or `h j k l` walk, `Shift` + arrows move the card to another column or reorder it, `Space` sends it on, `Enter` opens it, `X` deletes it, `I` types a new one. Cards can also be dragged.
 - **Settings (`cfg`):** `name`, `tag`. *Delete all done* is in the tile menu.
+
+### GitHub ✅
+Reviews that wait for you, your open pull requests and the issues assigned to you.
+- **Data:** one read-only GraphQL request for all tiles, every 5 minutes while a board with the tile is open. After a rate limit it waits at least 10 minutes; a refused token is not tried again until you change it or ask.
+- **Token:** `hud.gh.token` in `localStorage`, outside the board's data, so it is not exported or backed up. The last answer is in `hud.gh`.
+- **States of your pull requests, most urgent first:** checks failing, changes requested, conflicts, ready to merge, waiting for review, checks running, checks passed, open, draft.
+- **Settings (`cfg`):** `name`, `reviews`, `mine`, `issues` (each on by default), `only` (up to 30 owners or `owner/repository`).
+- **Permissions:** none. `api.github.com` answers requests from any page.
+- **Limits:** the 30 most recently updated of each kind, and `only` picks from those. Fine-grained tokens cover one owner and cannot see check runs.
+- **Sizes:** below about 190 px of height the tile shows three numbers.
+- **Keys:** arrows move, `Enter` opens on GitHub, `T` adds to tasks, `R` refreshes.
 
 ### Calendar ✅
 The month, the next days, and the next event with a *Join* button.
@@ -231,15 +243,8 @@ Automatic schedules for more regions, as separate adapters behind the same widge
 - **Operator adapters:** added only where the operator or a maintained open-data project publishes a stable, permitted feed. Requests for permission or an API go to the site owners first.
 - **Config:** `source: "json"`, `url`, `group`.
 
-### GitHub panel 📋 (unscheduled)
-Your pull-request work in one tile.
-- **Shows:** pull requests you authored (with review and CI state), review requests waiting for you, issues assigned to you, notifications and mentions. Optional: workflow runs on your repositories, new releases of repositories you watch, Dependabot and security alerts.
-- **Data:** GitHub REST API with a personal access token (a fine-grained, read-only token is enough). The token is stored only in your browser and sent only to GitHub.
-- **Permissions:** optional host permission for `https://api.github.com/*`, requested when the widget is enabled.
-- **Config (`cfg`):** `token`, `repos` (filter), `show` (`prs` / `reviews` / `issues` / `notifications` / `ci`), `refreshMinutes`.
-- **Size:** default 4×4, min 3×2, max 8×10. Compact layout: three counters ("2 to review · 1 failing · 4 open").
-- **Keyboard:** `Enter` goes inside; arrows move through items; `Enter` opens the item on GitHub, `Ctrl+Enter` in a new tab.
-- **Open questions:** rate limits (conditional requests and caching), and GitHub Enterprise hosts (a custom host asks for its own permission).
+### More for GitHub 📋 (unscheduled)
+Workflow runs, mentions (GitHub's notifications API accepts only classic tokens), releases of watched repositories, security alerts, GitHub Enterprise hosts (each asks for its own permission).
 
 ### Google Calendar and Google Tasks 📋 (unscheduled, after the ICS calendar)
 Calendar events plus your Google to-do list ("list of things to do"), with the ability to tick tasks off.
@@ -329,11 +334,12 @@ Clipboard shelf, an action on the goal map tracked as a habit, system stats (not
 - [x] Goal map (9×9 mandala chart: in-place editor, hints and ideas, dates, notes, Ohtani's sheet as an example)
 - [x] Notifications: bell, tile and toolbar popup; weekly review; habit schedules; goal actions as habits (0.9.0)
 - [x] Calendar (ICS, Google Calendar through its secret address), tasks with dates, priorities, tags and notes, task board (0.10.0)
+- [x] GitHub: reviews, own pull requests with their state, issues, notifications (0.11.0)
 - [x] Habits: statistics page with charts and advice (0.8.1)
 - [x] Habits (commit-graph history, streaks, several times a day)
 
 **Later (unscheduled)**
-- [ ] GitHub panel (pull requests, reviews, issues, notifications, CI)
+- [ ] More for GitHub: workflow runs, mentions, releases, Enterprise hosts
 - [ ] Google Calendar and Google Tasks through OAuth
 - [ ] Jira panel (assigned issues, JQL, sprint)
 - [ ] More for tasks: repeating, sub-tasks, project keys, own columns

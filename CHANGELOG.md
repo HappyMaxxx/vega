@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.0
+
+### Added
+- **GitHub.** Pull requests that wait for your review, your own pull requests with the one thing to know about each (checks failing, changes requested, conflicts, ready to merge), and issues assigned to you. What needs you comes first. Limit a tile to chosen owners or repositories, or shrink it to three numbers.
+- `T` (or `+`) on a pull request or an issue adds it to your tasks.
+- **Notifications** for reviews that wait for you, and for your pull requests when checks fail, changes are requested, a conflict appears or they can be merged.
+
+### Privacy
+You connect with a GitHub token of your own. It is kept apart from the board: never exported, never in a backup, sent only to `api.github.com`. *Disconnect* and *Reset* remove it. VEGA only reads.
+
+No new permissions.
+
 ## 0.10.0
 
 ### Added

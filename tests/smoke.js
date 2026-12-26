@@ -129,7 +129,7 @@ describe('state', () => {
 
   test('unknown tile types are kept, not dropped', () => {
     const fx = fixture();
-    fx.ws[0].items.push({ id: 'future1', type: 'github', x: 0, y: 20, w: 4, h: 3, cfg: { repo: 'x' } });
+    fx.ws[0].items.push({ id: 'future1', type: 'hologram', x: 0, y: 20, w: 4, h: 3, cfg: { repo: 'x' } });
     const out = stateLib.normalize(fx);
     const kept = out.ws[0].items.find(i => i.id === 'future1');
     assert.ok(kept);
@@ -301,7 +301,7 @@ describe('app (jsdom)', () => {
 
   test('unknown tile types are not rendered but survive a save round-trip', async () => {
     const fx = fixture();
-    fx.ws[0].items.push({ id: 'future1', type: 'github', x: 0, y: 30, w: 4, h: 3, cfg: { repo: 'x' } });
+    fx.ws[0].items.push({ id: 'future1', type: 'hologram', x: 0, y: 30, w: 4, h: 3, cfg: { repo: 'x' } });
     const a = await boot(fx);
     try {
       a.key('Digit1');
@@ -2876,4 +2876,48 @@ describe('tasks, board and calendar', () => {
   });
 
   test('styles: notes keep their own padding, the notification list has its own class', () => { const css = read('style.css'); assert.equal((css.match(/(^|\n|\} )\.nt \{/g) || []).length, 1); assert.equal(/'nt'/.test(read('notices.js')), false); });
+});
+
+describe('GitHub', () => {
+  const Wd = require('../widgets.js'), q = (a, s) => a.w.document.querySelector(s), qa = (a, s) => [...a.w.document.querySelectorAll(s)], act = a => a.w.document.activeElement, wait = () => new Promise(r => setTimeout(r, 40));
+  const press = (a, key, code = key) => act(a).dispatchEvent(new a.w.KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true }));
+  const TOKEN = 'ghp_' + 'x'.repeat(36), pr = (n, more) => ({ id: 'P' + n, number: n, title: 'PR ' + n, url: 'https://github.com/acme/app/pull/' + n, updatedAt: '2026-12-26T10:00:00Z', isDraft: false, mergeable: 'MERGEABLE', reviewDecision: null, headRefOid: 'abc' + n, repository: { nameWithOwner: 'acme/app' }, author: { login: 'ann' }, statusCheckRollup: null, ...more });
+  const part = (...nodes) => ({ issueCount: nodes.length, nodes }), ci = state => ({ statusCheckRollup: { state } });
+  const answer = (reviews, mine, issues) => ({ data: { viewer: { login: 'me' }, reviews: part(...reviews), mine: part(...mine), issues: part(...issues) } });
+  const board = (cfg = {}) => { const s = stateLib.defaults(); s.ws = [{ id: 'w', name: 'w', items: [{ id: 't', type: 'github', x: 0, y: 0, w: 6, h: 8, cfg }] }]; s.tasks = []; return s; };
+  const reply = (status, json, head = {}) => ({ status, ok: status === 200, headers: { get: k => head[k] || null }, json: async () => json });
+
+  test('answer: states in the order of urgency, odd data and foreign links dropped', () => {
+    const d = Wd.ghParse(answer([pr(1)], [pr(2), pr(3, { isDraft: true, ...ci('FAILURE') }), pr(4, ci('ERROR')), pr(5, { reviewDecision: 'APPROVED', ...ci('SUCCESS') }), pr(6, { reviewDecision: 'APPROVED', mergeable: 'CONFLICTING' }), pr(7, { reviewDecision: 'CHANGES_REQUESTED' }), pr(8, ci('PENDING')), pr(9, { url: 'javascript:alert(1)' }), null], []));
+    const v = Wd.ghView(d, Wd.githubCfg({})); assert.deepEqual(v[1].items.map(Wd.ghState), ['fail', 'changes', 'conflict', 'ready', 'running', 'open', 'draft']); assert.equal(v[1].items.length, 7); assert.equal(d.login, 'me'); assert.equal(d.partial, false);
+    assert.equal(Wd.ghParse({ message: 'x' }), null); assert.equal(Wd.ghParse({ data: null, errors: [{}] }), null); assert.equal(Wd.ghParse({ ...answer([null], [], []), errors: [{}] }).partial, true);
+    assert.deepEqual(Wd.githubCfg({ only: 'Acme, https://github.com/a/b/ bad/x/y' }).only, ['Acme', 'a/b']); assert.equal(Wd.ghView(d, Wd.githubCfg({ only: ['ACME'], issues: false })).length, 2); assert.equal(Wd.ghView(d, Wd.githubCfg({ only: ['acm'] }))[1].items.length, 0);
+    assert.equal(Wd.ghToken(' ' + TOKEN + ' '), TOKEN); assert.equal(Wd.ghToken('two words here and more text'), ''); assert.equal(/mutation/i.test(Wd.GH_QUERY), false);
+  });
+
+  test('notifications: only with a tile, a new push is news again, a pile is one line', () => {
+    const now = new Date(2026, 11, 26, 9), ids = (d, s = board()) => Wd.notices(s, now, null, Wd.ghParse(d)).map(n => n.id);
+    const d = sha => answer([pr(1)], [pr(4, { headRefOid: sha, ...ci('FAILURE') }), pr(5)], []); assert.deepEqual(ids(d('aaa')), ['ghmine:P4:fail:aaa', 'ghreview:P1']); assert.deepEqual(ids(d('bbb'))[0], 'ghmine:P4:fail:bbb');
+    assert.deepEqual(ids(d('a'), board({ reviews: false, mine: false })), []); const none = board(); none.ws[0].items = []; assert.deepEqual(ids(d('a'), none), []); assert.deepEqual(ids(answer([1, 2, 3, 4].map(n => pr(n)), [], [])), ['ghmany:2026-12-26']);
+  });
+
+  test('tile: connect, read, make a task, disconnect; the token never enters the saved board', async () => {
+    const calls = [], a = await boot(board(), w => { w.fetch = async (u, o) => { if (u !== Wd.GH_API) throw new Error('offline'); calls.push(o); return reply(200, answer([pr(1, { title: 'Fix <b>it</b> @fri' })], [pr(4, ci('FAILURE'))], [])); }; });
+    try {
+      assert.equal(calls.length, 0, 'nothing is asked without a token'); q(a, '.gh .btn').click(); const f = q(a, '.mbox input[type=password]'); f.value = 'no'; q(a, '.mbox .btn.main').click(); assert.match(q(a, '.mbox').textContent, /does not look like/);
+      f.value = TOKEN; q(a, '.mbox .btn.main').click(); await wait(); assert.equal(calls.length, 1); assert.equal(calls[0].headers.Authorization, 'Bearer ' + TOKEN); assert.equal(calls[0].credentials, 'omit');
+      assert.match(q(a, '.gh').textContent, /Fix <b>it<\/b> @fri[^]*Checks failing/); assert.equal(/undefined|null|NaN/.test(q(a, '.gh').textContent), false);
+      a.key('Enter'); assert.equal(act(a).dataset.id, 'P1'); press(a, 't', 'KeyT'); press(a, 't', 'KeyT'); assert.deepEqual(a.saved().tasks.map(t => [t.text, t.note, t.due]), [['Review: Fix <b>it</b> @fri', 'https://github.com/acme/app/pull/1', undefined]]);
+      press(a, 'ArrowDown'); assert.equal(act(a).dataset.id, 'P4'); press(a, 'r', 'KeyR'); await wait(); assert.equal(calls.length, 2); assert.equal(act(a).dataset.id, 'P4', 'focus survives a refresh');
+      const kept = Object.keys(a.w.localStorage).filter(k => a.w.localStorage.getItem(k).includes(TOKEN)); assert.deepEqual(kept, ['hud.gh.token']);
+      a.key('Escape', { key: 'Escape' }); q(a, '.tmn').click(); qa(a, '.mi').find(b => /Configure/.test(b.textContent)).click(); assert.equal(q(a, '.mbox').innerHTML.includes(TOKEN), false); assert.equal(q(a, '.mbox').textContent.includes('[object'), false); assert.equal(qa(a, '.mbox input[type=checkbox]').length, 3); qa(a, '.mbox .btn').find(b => b.textContent === S.gh.disconnect).click(); assert.equal(a.w.localStorage.getItem('hud.gh.token'), null); assert.equal(a.w.localStorage.getItem('hud.gh'), null); assert.match(q(a, '.gh').textContent, /Connect GitHub/);
+    } finally { await a.close(); }
+  });
+
+  test('tile: a refused token and a rate limit are said plainly and not hammered', async () => {
+    for (const [status, text] of [[401, S.gh.errors.auth], [403, S.gh.errors.limit], [500, S.gh.errors.net]]) {
+      let n = 0; const a = await boot(board(), w => { w.localStorage.setItem('hud.gh.token', TOKEN); w.fetch = async u => { if (u !== Wd.GH_API) throw new Error('offline'); n++; return reply(status, { message: 'no' }); }; });
+      try { await wait(); assert.ok(q(a, '.gh').textContent.includes(text), text); assert.equal(n, 1); a.key('Enter'); assert.equal(act(a).tagName, 'BUTTON'); } finally { await a.close(); }
+    }
+  });
 });
