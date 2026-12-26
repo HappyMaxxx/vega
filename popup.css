@@ -5,7 +5,8 @@ body.popup { min-width: 210px; }
 .pop:has(#board:not([hidden])) { width: 360px; }
 #board:not([hidden]) { display: grid; gap: 10px; }
 #board h2 { margin: 0; font-size: 12px; font-weight: 600; color: var(--fg); display: flex; justify-content: space-between; }
-#board .nt { max-height: 290px; overflow: auto; }
+#board .nt-l { max-height: 290px; overflow: auto; }
 .pop-f { display: flex; gap: 6px; }
 .pop-f .btn { padding: 6px 10px; font-size: 13px; white-space: nowrap; }
 .pop-f .main { flex: 1; }
+.pop #add { padding: 8px 10px; } .pop #add[hidden] { display: none; }

@@ -34,6 +34,8 @@ Sizes are grid cells (the board is 12 columns wide, 8 rows visible). A tile can 
 | RSS reader | `rss` | 4×4 | 2×2 | 8×16 | `cfg` per tile, cache `hud.rss` |
 | Goal map | `goals` | 6×6 | 2×2 | 12×12 | `data[tileId].cells`, `cfg` per tile |
 | Habits | `habits` | 4×4 | 2×2 | 12×12 | `data[tileId].habits` and `.log` |
+| Task board | `board` | 6×5 | 3×3 | 12×12 | `tasks` (shared) |
+| Calendar | `calendar` | 5×5 | 2×2 | 12×12 | `cfg.feeds`; cache in `hud.cal` |
 | Notifications | `inbox` | 4×4 | 2×2 | 8×12 | nothing of its own; `inbox` (seen and cleared ids), `settings.notify` |
 
 ### Goal map ✅
@@ -86,9 +88,28 @@ Focus and break countdown with a progress ring, shared across all timer tiles an
 - Keyboard: `Space` starts or pauses from tile level; `Enter` goes inside, `←`/`→` (or `h`/`l`) move between the buttons.
 
 ### Tasks ✅
-A single list shared by every tasks tile: add, tick, delete. Open tasks first, done tasks below.
-- Add from anywhere: command bar → `+ buy milk`.
-- Keyboard: `Enter` goes inside (cursor in the input); `↓` reaches the list; `↑`/`↓` or `j`/`k` move; `Space` ticks; `x` or `Delete` removes; `i` returns to the input.
+One list shared by every tasks tile and every board.
+- **Shorthand:** `!high` / `!low`, `#tag`, `@today`, `@tomorrow`, `@fri` (the next one), `@week`, `@+3`, `@30.12`, `@2027-01-15`; Ukrainian words work too (`lang.js`). Anything not recognised stays in the text. The same shorthand works in the command bar (`+ …`) and the toolbar popup.
+- **Data (`tasks`):** `{ id, text, done }`, and optionally `doing`, `pri` (`high` | `low`), `due` (`YYYY-MM-DD`), `tags`, `note`, `at` (the day it was finished). `done` alone decides whether a task is finished, so lists from older versions keep working.
+- **Order:** `smart` puts late and due tasks first, then high priority, then the rest by date, low priority last; `added` keeps the order of adding.
+- **Settings (`cfg`):** `name`, `tag` (show only this tag, and give it to new tasks), `sort` (`smart` | `added`).
+- **Keys:** `↓`/`↑` or `j`/`k` move, `Space` ticks, `E` edits, `P` changes the priority, `X` deletes (undo with `Z`), `I` types.
+
+### Task board ✅
+The shared task list in three columns: to do, doing, done (the most recently finished first).
+- **Keys:** arrows or `h j k l` walk, `Shift` + arrows move the card to another column or reorder it, `Space` sends it on, `Enter` opens it, `X` deletes it, `I` types a new one. Cards can also be dragged.
+- **Settings (`cfg`):** `name`, `tag`. *Delete all done* is in the tile menu.
+
+### Calendar ✅
+The month, the next days, and the next event with a *Join* button.
+- **Data:** tasks with a date, goal map dates and countdowns, plus ICS feeds. `ics.js` expands repeating events (RRULE, EXDATE, RDATE, moved and cancelled instances) in their own time zones, including the Windows zone names Outlook writes.
+- **Google Calendar:** the *Secret address in iCal format* from the calendar's settings.
+- **Settings (`cfg`):** `name`, `feeds` (up to 10 × `{ id, name, url, color }`), `days` (1 to 31, 7 by default), `mine` (own dates), `month`.
+- **Cache:** `hud.cal` in `localStorage`, by address: this month and the two after it, refreshed every 15 minutes while a board with the tile is open. A calendar that fails is asked again after five minutes and its last events stay.
+- **Permissions:** the host of each feed, asked when you save it (through the optional `*://*/*`).
+- **Limits:** read-only, and as fresh as the provider makes it (Google can take several hours). Rules repeating by the hour or more often are shown once.
+- **Sizes:** the month needs about 430 px of height or 460 px of width; smaller tiles show the list.
+- **Keys:** arrows choose a day, `Page Up`/`Page Down` a month, `T` today, `Enter` goes to the list, `←` back.
 
 ### Notes ✅
 Free text, saved as you type. Each notes tile has its own text (it travels with the tile when you move or duplicate it, and goes into the undo entry when you delete it).
@@ -220,14 +241,6 @@ Your pull-request work in one tile.
 - **Keyboard:** `Enter` goes inside; arrows move through items; `Enter` opens the item on GitHub, `Ctrl+Enter` in a new tab.
 - **Open questions:** rate limits (conditional requests and caching), and GitHub Enterprise hosts (a custom host asks for its own permission).
 
-### Calendar (ICS) 📋 (unscheduled)
-An agenda for today and the next few days, with the next event highlighted and a countdown.
-- **Data:** an ICS feed URL. This also covers Google Calendar through its *secret address in iCal format* (read-only, no sign-in flow), and Outlook, Apple and Proton calendars through their published ICS links. Recurring events are expanded locally.
-- **Permissions:** optional host permission for the calendar host.
-- **Config:** `url` (one or several), `days`, `showAllDay`, `colorByCalendar`.
-- **Size:** default 3×4, min 2×2, max 6×10. Compact layout: only "next event in 25 min".
-- **Limits:** an ICS link is read-only and refreshes on the calendar provider's schedule (often every few hours).
-
 ### Google Calendar and Google Tasks 📋 (unscheduled, after the ICS calendar)
 Calendar events plus your Google to-do list ("list of things to do"), with the ability to tick tasks off.
 - **Phase 1:** events through the ICS link above (nothing to sign in to). Google Tasks cannot be read this way.
@@ -244,14 +257,8 @@ Your Jira work in one tile.
 - **Size:** default 4×4, min 3×2, max 8×10. Compact layout: counters per status.
 - **Keyboard:** same pattern as the GitHub panel (`Enter` inside, arrows, `Enter` to open, `Ctrl+Enter` in a new tab).
 
-### Jira-style tasks 📋 (unscheduled)
-Turn the Tasks widget from a plain checklist into a lightweight tracker that lives entirely in your browser.
-- **Fields (all optional):** key (for example `HOME-12`, generated per project), title, description, status (a customisable workflow such as To do / In progress / Done), priority, labels, due date, estimate, project, parent task (sub-tasks).
-- **Views:** the current list view (grouped by status), and a separate **Board** widget with one column per status where tiles move with the keyboard (`h`/`l` change status).
-- **Command bar:** `+ Write the report !high #work @fri` adds a task with priority, label and due date.
-- **Compatibility:** purely additive. Existing tasks (`{id, text, done}`) keep working; `done` stays valid and maps to the final status. Nothing is migrated destructively and exports keep the new fields.
-- **Later, optional:** two-way sync with Jira so a Jira issue can appear as a task and a local task can be pushed to a project. This depends on the Jira panel above.
-- **Open questions:** how much workflow customisation is worth the added screen space, and whether several task lists (per project) should share one widget.
+### More for tasks 📋 (unscheduled)
+On top of the dates, priorities, tags and board of 0.10.0: repeating tasks, sub-tasks, projects with keys (for example `HOME-12`), estimates, own columns. Purely additive, like everything about tasks.
 
 ### Ambient sounds: recorded loops 💡
 Birds, city and café loops from files you add yourself (kept in IndexedDB like local wallpapers) or from CC0 loops listed with their licences. The synthesised mixer is already shipped.
@@ -321,16 +328,15 @@ Clipboard shelf, an action on the goal map tracked as a habit, system stats (not
 **0.8.0**
 - [x] Goal map (9×9 mandala chart: in-place editor, hints and ideas, dates, notes, Ohtani's sheet as an example)
 - [x] Notifications: bell, tile and toolbar popup; weekly review; habit schedules; goal actions as habits (0.9.0)
+- [x] Calendar (ICS, Google Calendar through its secret address), tasks with dates, priorities, tags and notes, task board (0.10.0)
 - [x] Habits: statistics page with charts and advice (0.8.1)
 - [x] Habits (commit-graph history, streaks, several times a day)
 
 **Later (unscheduled)**
 - [ ] GitHub panel (pull requests, reviews, issues, notifications, CI)
-- [ ] Calendar (ICS), which also covers Google Calendar events
 - [ ] Google Calendar and Google Tasks through OAuth
 - [ ] Jira panel (assigned issues, JQL, sprint)
-- [ ] Jira-style tasks (status, priority, labels, due date, sub-tasks, project keys)
-- [ ] Board widget (kanban view of tasks)
+- [ ] More for tasks: repeating, sub-tasks, project keys, own columns
 - [ ] Jira sync for tasks (optional, after the Jira panel)
 - [ ] Recent history (idea, not committed to)
 - [ ] Quick capture (idea, not committed to)

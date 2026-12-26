@@ -333,7 +333,7 @@ function syncIn() {
       field.insertBefore(buildTile(it).el, after);
     }
     setFocus(focusId); layoutAll(); renderBar();
-    if (!same(prev.tasks, state.tasks)) refresh('tasks');
+    if (!same(prev.tasks, state.tasks)) { refresh('tasks'); refresh('board'); }
   }
   // the other tab may have closed a finished timer before our own ticker saw it: still tell the user here
   const was = prev.timer;
@@ -805,46 +805,315 @@ MODULES.timer.render = body => {
   return { tick, enter: () => { const b = btns(); if (!b.length) return false; b[0].focus(); } };
 };
 
-function addTask(text) {
-  const v = text.trim();
-  if (!v) return;
-  state.tasks.push({ id: uid(), text: v, done: false });
-  save(); refresh('tasks'); toast(S.taskAdded);
+const today = () => W.dayKey(new Date());
+const readTask = text => W.parseTask(text, today(), VEGA.words.task);
+const dayName = d => {                                                // "today", "Fri", "3 Jan", "2 days late"
+  const n = W.dueDays(d, new Date()), f = o => new Intl.DateTimeFormat(S.locale, o).format(W.parseLocal(d, ''));
+  return n < 0 ? S.tk.late(-n) : n < 2 ? S.gm.dueIn(n) : n < 7 ? f({ weekday: 'short' }) : f({ day: 'numeric', month: 'short', ...(d.slice(0, 4) === today().slice(0, 4) ? {} : { year: 'numeric' }) });
+};
+const taskHint = p => [p.pri && S.tk[p.pri], ...p.tags.map(t => '#' + t), p.due && dayName(p.due)].filter(Boolean).join(' · ');
+const tasksChanged = () => { save(); refresh('tasks'); refresh('board'); };
+function addTask(text, tag, stateOf) {
+  const p = readTask(text);
+  if (!p.text) return;
+  if (tag && !p.tags.some(t => t.toLowerCase() === tag.toLowerCase())) p.tags.push(tag);
+  state.tasks.push({ ...W.newTask(p, uid()), ...(stateOf ? W.taskMove(stateOf, today()) : {}) });
+  tasksChanged(); toast(S.taskAdded);
 }
+const moveTask = (t, to) => { Object.assign(t, W.taskMove(to, today())); tasksChanged(); };
+// Deleting can always be undone: the tasks come back where they were.
+function removeTasks(list, msg) {
+  const was = list.map(t => [t, state.tasks.indexOf(t)]).filter(x => x[1] >= 0).sort((a, b) => a[1] - b[1]);
+  if (!was.length) return;
+  state.tasks = state.tasks.filter(t => !list.includes(t)); tasksChanged();
+  pushUndo(() => { for (const [t, i] of was) if (!state.tasks.some(x => x.id === t.id)) state.tasks.splice(i, 0, t); tasksChanged(); });
+  toast(msg, S.undo, undo, 8000);
+}
+const seg3 = (label, opts, cur, cls) => {
+  const el = h('div', { class: 'seg3 ' + (cls || ''), role: 'group', 'aria-label': label }, opts.map(([v, t]) => h('button', { type: 'button', 'data-v': v, 'aria-pressed': String(v === cur), onclick: e => { for (const b of el.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); } }, t)));
+  return { el, read: () => el.querySelector('[aria-pressed="true"]').dataset.v };
+};
+// One card for everything about a task, opened from the list, the board, the calendar and notifications.
+function openTask(id, after) {
+  const L = S.tk, t = state.tasks.find(x => x.id === id);
+  if (!t) return toast(L.gone);
+  const i = W.taskInfo(t), text = mkText(L.text, i.text, S.taskNew, 300), st = seg3(L.status, W.TASK_STATES.map(s => [s, L.states[s]]), i.state), pri = seg3(L.pri, ['low', '', 'high'].map(p => [p, L.pris[p]]), i.pri);
+  const due = h('input', { class: 'fi', type: 'date', value: i.due, 'aria-label': L.due }), rel = h('span', { class: 'note' }), say = () => { rel.textContent = W.parseLocal(due.value, '') ? dayName(due.value) : ''; };
+  due.addEventListener('input', say); say();
+  const tags = mkText(L.tags, i.tags.join(', '), L.tagsPh, 200), known = [...new Set(state.tasks.flatMap(x => W.taskInfo(x).tags))].slice(0, 12);
+  const readTags = () => [...new Set(tags.value.split(/[\s,]+/).map(W.taskTag).filter(Boolean))].slice(0, 8);
+  const note = h('textarea', { class: 'fi gm-note', rows: 5, placeholder: L.notePh, 'aria-label': L.note }); note.value = i.note;
+  const done = () => {
+    const now = state.tasks.find(x => x.id === id); if (!now) { closeLayer(); return toast(L.gone); }       // deleted in another tab meanwhile
+    const next = { text: text.value.trim() || i.text, pri: pri.read(), due: due.value, note: note.value.trim(), tags: readTags() };
+    if (st.read() !== i.state) Object.assign(now, W.taskMove(st.read(), today()));
+    for (const [k, v] of Object.entries(next)) if (v.length) now[k] = v; else delete now[k];
+    tasksChanged(); closeLayer();
+  };
+  openModal(L.edit, [text, h('div', { class: 'tk-2' }, h('div', { class: 'gm-f' }, h('span', { text: L.status }), st.el), h('div', { class: 'gm-f' }, h('span', { text: L.pri }), pri.el)),
+    fld(L.due, h('div', { class: 'row ctl' }, due, rel)), h('div', { class: 'chips' }, Object.entries({ today: today(), tomorrow: W.addDays(today(), 1), week: W.addDays(today(), 7), none: '' }).map(([k, d]) => h('button', { class: 'chip', type: 'button', onclick: () => { due.value = d; say(); } }, L.quick[k]))),
+    fld(L.tags, tags), known.length ? h('div', { class: 'chips' }, known.map(k => h('button', { class: 'chip', type: 'button', onclick: () => { const l = readTags(); tags.value = (l.includes(k) ? l.filter(x => x !== k) : [...l, k]).join(', '); } }, '#' + k))) : null, note],
+  [h('button', { class: 'btn', type: 'button', onclick: () => { closeLayer(); removeTasks([t], L.removed); } }, L.remove), h('span', { class: 'gap' }), h('button', { class: 'btn', type: 'button', onclick: closeLayer }, S.cancel), h('button', { class: 'btn main', type: 'button', onclick: done }, S.save)]);
+  layer.el.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && (e.target.tagName === 'INPUT' || ((e.ctrlKey || e.metaKey) && e.target === note))) { e.preventDefault(); done(); } });
+  if (after) layer.onClose = after;
+  text.focus(); text.setSelectionRange(text.value.length, text.value.length);
+}
+// Date, tags and the note mark under a task's text.
+function taskMeta(i) {
+  const n = i.due ? W.dueDays(i.due, new Date()) : null, kids = [i.due ? h('span', { class: 'tk-d' + (i.state === 'done' ? '' : n < 0 ? ' late' : n === 0 ? ' now' : ''), text: dayName(i.due) }) : null, ...i.tags.map(t => h('span', { class: 'tk-t', text: '#' + t })), i.note ? h('span', { class: 'tk-n', title: i.note.slice(0, 300), role: 'img', 'aria-label': S.tk.hasNote, text: '≡' }) : null].filter(Boolean);
+  return kids.length ? h('span', { class: 'tk-m' }, kids) : null;
+}
+// An input that shows what it understood while you type.
+function taskInput(label, onAdd) {
+  const inp = h('input', { class: 'ti', placeholder: S.taskPlaceholder, autocomplete: 'off', spellcheck: 'false', 'aria-label': label }), hint = h('div', { class: 'tk-h', 'aria-live': 'polite', hidden: true });
+  const say = () => { const p = inp.value.trim() ? taskHint(readTask(inp.value)) : ''; hint.textContent = p; hint.hidden = !p; };
+  inp.addEventListener('input', say);
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && inp.value.trim()) { const v = inp.value; inp.value = ''; say(); onAdd(v); inp.focus(); } });
+  return { inp, hint };
+}
+function configureTasks(it, ctx, withSort) {
+  const L = S.tk, c = W.tasksCfg(it.cfg), name = mkText(S.cf.name, c.name, S.cf.namePh, 40), tag = mkText(L.tag, c.tag, 'work', 30), sort = mkSel(L.sort, W.TASK_SORTS.map(s => [s, L.sorts[s]]), c.sort);
+  cfgModal(MODULES[it.type].title, [fld(S.cf.name, name), fld(L.tag, tag), h('div', { class: 'note', text: L.tagNote }), withSort ? fld(L.sort, sort) : null], () => {
+    applyCfg(it, ctx, { name: name.value.trim(), tag: W.taskTag(tag.value), ...(withSort ? { sort: sort.value === 'smart' ? undefined : sort.value } : {}) });
+    closeLayer(); refresh(it.type);
+  });
+}
+const doneTasksEntry = list => list().some(t => t.done) ? [{ label: S.tk.clearDone, hint: '', run: () => { const d = list().filter(t => t.done); removeTasks(d, S.tk.cleared(d.length)); } }] : [];
 
 MODULES.tasks.render = (body, ctx) => {
-  const inp = h('input', { class: 'ti', placeholder: S.taskPlaceholder, autocomplete: 'off', spellcheck: 'false', 'aria-label': S.taskNew });
+  const it = ctx.it, cfg = () => W.tasksCfg(it.cfg), mine = () => W.tagged(state.tasks, cfg().tag);
+  const { inp, hint } = taskInput(S.taskNew, v => addTask(v, cfg().tag));
   const list = h('ul', { class: 'tl' });
-  let restore = -1;                                   // keep keyboard position after the list is redrawn
+  let held = null, shown = [], day = today();         // held: the row to put the keyboard back on after a redraw
   const rows = () => [...list.querySelectorAll('.cb')];
+  const act = (t, fn) => { held = Math.max(0, shown.indexOf(t)); fn(); };
+  const remove = t => act(t, () => removeTasks([t], S.tk.removed));
+  const edit = t => openTask(t.id, () => { if (inner === it.id || list.isConnected) { enterTile(it.id); const r = rows(), k = shown.findIndex(x => x.id === t.id); if (k >= 0) r[k].focus(); } });
   const draw = () => {
-    const open = state.tasks.filter(t => !t.done), done = state.tasks.filter(t => t.done);
-    list.replaceChildren(...[...open, ...done].map(t => h('li', { class: t.done ? 'done' : '' },
-      h('button', { class: 'cb', title: S.taskDone, 'aria-label': S.taskDone, onclick: () => { restore = rows().findIndex(b => b.closest('li') === li(t)); t.done = !t.done; save(); refresh('tasks'); } }),
-      h('span', { class: 'tx', text: t.text }),
-      h('button', { class: 'tdel', title: S.taskDelete, 'aria-label': S.taskDeleteAria, onclick: () => remove(t) }, '×'))));
-    if (!state.tasks.length) list.append(h('li', { class: 'empty' }, S.tasksEmpty));
-    ctx.setStatus(open.length ? S.tasksOpen(open.length) : '');
-    if (restore >= 0) { const r = rows(); if (r.length) r[Math.min(restore, r.length - 1)].focus(); else inp.focus(); restore = -1; }
+    const at = held === null && list.contains(document.activeElement) ? shown[rows().findIndex(b => b.closest('li').contains(document.activeElement))] : null;
+    shown = W.sortTasks(mine(), today(), cfg().sort);
+    list.replaceChildren(...shown.map(t => {
+      const i = W.taskInfo(t);
+      return h('li', { class: [i.state, i.pri].filter(Boolean).join(' ') },
+        h('button', { class: 'cb', title: S.taskDone, 'aria-pressed': String(!!t.done), 'aria-label': [S.taskDone + ': ' + i.text, i.pri && S.tk[i.pri], i.due && dayName(i.due)].filter(Boolean).join(', '), onclick: () => act(t, () => moveTask(t, t.done ? '' : 'done')) }),
+        h('span', { class: 'tx', onclick: () => edit(t) }, h('span', { text: i.text }), taskMeta(i)),
+        h('button', { class: 'tdel', title: S.taskDelete, 'aria-label': S.taskDeleteAria, tabindex: '-1', onclick: () => remove(t) }, '×'));
+    }));
+    if (!shown.length) list.append(h('li', { class: 'empty' }, S.tasksEmpty));
+    const open = shown.filter(t => !t.done).length;
+    ctx.setStatus([cfg().tag && '#' + cfg().tag, open ? S.tasksOpen(open) : ''].filter(Boolean).join(' · '));
+    const r = rows(), i = held !== null ? Math.min(held, r.length - 1) : at ? shown.findIndex(t => t.id === at.id) : -1;
+    if (held !== null && !r.length) inp.focus(); else if (i >= 0) r[i].focus();
+    held = null;
   };
-  const order = () => [...state.tasks.filter(t => !t.done), ...state.tasks.filter(t => t.done)];
-  const li = t => list.children[order().indexOf(t)];
-  const remove = t => { restore = Math.max(0, order().indexOf(t)); state.tasks = state.tasks.filter(x => x !== t); save(); refresh('tasks'); };
-  inp.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && inp.value.trim()) { addTask(inp.value); inp.value = ''; inp.focus(); }
-    else if (e.key === 'ArrowDown') { const r = rows(); if (r.length) { e.preventDefault(); r[0].focus(); } }
-  });
-  list.addEventListener('keydown', e => {              // inside the list: arrows or j/k, x or Delete removes, i goes back to typing
-    const r = rows(), i = r.indexOf(e.target.closest('.cb')), cur = i >= 0 ? i : r.findIndex(b => b.closest('li') === e.target.closest('li'));
-    if (cur < 0) return;
+  inp.addEventListener('keydown', e => { if (e.key === 'ArrowDown') { const r = rows(); if (r.length) { e.preventDefault(); r[0].focus(); } } });
+  list.addEventListener('keydown', e => {              // inside the list: arrows or j/k, e edits, p priority, x or Delete removes, i goes back to typing
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const r = rows(), cur = r.findIndex(b => b.closest('li') === e.target.closest('li')), t = shown[cur];
+    if (!t) return;
     if (e.key === 'ArrowDown' || e.code === 'KeyJ') { e.preventDefault(); r[Math.min(cur + 1, r.length - 1)].focus(); }
     else if (e.key === 'ArrowUp' || e.code === 'KeyK') { e.preventDefault(); if (cur === 0) inp.focus(); else r[cur - 1].focus(); }
-    else if (e.code === 'KeyX' || e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); remove(order()[cur]); }
+    else if (e.code === 'KeyX' || e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); remove(t); }
+    else if (e.code === 'KeyE') { e.preventDefault(); edit(t); }
+    else if (e.code === 'KeyP') { e.preventDefault(); const next = { '': 'high', high: 'low', low: '' }[W.taskInfo(t).pri]; if (next) t.pri = next; else delete t.pri; tasksChanged(); }
     else if (e.code === 'KeyI') { e.preventDefault(); inp.focus(); }
   });
-  body.append(h('div', { class: 'ta' }, inp, list));
+  body.append(h('div', { class: 'ta' }, inp, hint, list));
   draw();
-  return { refresh: draw, enter: () => { inp.focus(); } };
+  return { refresh: draw, configure: () => configureTasks(it, ctx, true), extra: () => doneTasksEntry(mine), enter: () => { inp.focus(); }, tick: () => { if (today() !== day) { day = today(); draw(); } } };
+};
+
+/* ═════════════ task board: the same tasks in three columns ═════════════ */
+MODULES.board.render = (body, ctx) => {
+  const it = ctx.it, L = S.tk, cfg = () => W.tasksCfg(it.cfg), mine = () => W.tagged(state.tasks, cfg().tag), root = h('div', { class: 'bd' });
+  body.append(root);
+  let day = today(), cur = null, drag = null;                            // cur: id of the card the keyboard is on
+  const cols = W.TASK_STATES.map(s => {
+    const n = h('small'), list = h('div', { class: 'bd-l' }), { inp, hint } = taskInput(L.addTo(L.states[s]), v => addTask(v, cfg().tag, s));
+    const el = h('section', { class: 'bd-c', 'data-s': s, 'aria-label': L.states[s] }, h('h3', {}, h('span', { text: L.states[s] }), n), s === 'done' ? null : [inp, hint], list);
+    return { s, el, list, n, inp };
+  });
+  root.append(...cols.map(c => c.el));
+  const cards = c => [...c.list.querySelectorAll('.bd-k')], find = id => state.tasks.find(t => t.id === id);
+  const focus = e => { if (!e) return false; cur = e.dataset.id; for (const x of root.querySelectorAll('.bd-k')) x.tabIndex = x === e ? 0 : -1; e.focus(); if (e.scrollIntoView) e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); return true; };
+  const byId = id => [...root.querySelectorAll('.bd-k')].find(e => e.dataset.id === id);
+  const draw = () => {
+    const had = root.contains(document.activeElement) && document.activeElement.classList.contains('bd-k'), all = mine();
+    for (const c of cols) {
+      const own = all.filter(t => W.taskInfo(t).state === c.s); if (c.s === 'done') own.sort((a, b) => (b.at || '') < (a.at || '') ? -1 : (b.at || '') > (a.at || '') ? 1 : 0);
+      c.n.textContent = own.length || '';
+      c.list.replaceChildren(...own.slice(0, 200).map(t => { const i = W.taskInfo(t); return h('div', { class: ['bd-k', i.pri].filter(Boolean).join(' '), role: 'button', tabindex: '-1', draggable: 'true', 'data-id': t.id, 'aria-label': [i.text, L.states[i.state], i.pri && L[i.pri], i.due && dayName(i.due)].filter(Boolean).join(', ') }, h('span', { text: i.text }), taskMeta(i)); }),
+        ...(own.length ? [] : [h('p', { class: 'bd-0', text: L.boardEmpty })]));
+    }
+    const open = all.filter(t => !t.done).length; ctx.setStatus([cfg().tag && '#' + cfg().tag, open ? S.tasksOpen(open) : ''].filter(Boolean).join(' · '));
+    const first = byId(cur) || root.querySelector('.bd-k'); if (first) first.tabIndex = 0;
+    if (had) { if (first) focus(first); else cols[0].inp.focus(); }
+  };
+  const edit = id => openTask(id, () => { enterTile(it.id, id); });
+  const place = (id, s, ref) => { const t = find(id); if (!t) return; if (W.taskInfo(t).state !== s) Object.assign(t, W.taskMove(s, today())); state.tasks = W.placeTask(state.tasks, id, ref); cur = id; tasksChanged(); };
+  root.addEventListener('click', e => { const k = e.target.closest('.bd-k'); if (k) { cur = k.dataset.id; edit(cur); } });
+  root.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.tagName === 'INPUT') { const c = cols.find(x => x.inp === e.target); if (e.key === 'ArrowDown' && focus(cards(c)[0])) e.preventDefault(); return; }
+    const k = e.target.closest('.bd-k'); if (!k) return;
+    const id = k.dataset.id, ci = cols.findIndex(c => c.el.contains(k)), c = cols[ci], list = cards(c), i = list.indexOf(k), dir = DIRS[e.code];
+    if (dir) {
+      e.preventDefault();
+      if (dir === 'l' || dir === 'r') {
+        const step = dir === 'r' ? 1 : -1;
+        if (e.shiftKey) { const to = cols[ci + step]; if (to) { place(id, to.s, (cards(to)[0] || { dataset: {} }).dataset.id); focus(byId(id)); } return; }
+        for (let n = ci + step; cols[n]; n += step) { const l = cards(cols[n]); if (l.length) { focus(l[Math.min(i, l.length - 1)]); return; } }
+        return;
+      }
+      if (e.shiftKey) { const ref = dir === 'u' ? list[i - 1] : list[i + 2]; if (c.s !== 'done' && (dir === 'u' ? i > 0 : i < list.length - 1)) { place(id, c.s, ref && ref.dataset.id); focus(byId(id)); } return; }
+      if (dir === 'u' && i === 0) { if (c.s !== 'done') c.inp.focus(); } else focus(list[i + (dir === 'd' ? 1 : -1)]);
+    }
+    else if (e.key === 'Enter' || e.code === 'KeyE') { e.preventDefault(); edit(id); }
+    else if (e.code === 'Space') { e.preventDefault(); const to = W.TASK_STATES[(ci + 1) % 3]; place(id, to); focus(byId(id)); toast(L.moved(L.states[to])); }
+    else if (e.key === 'Delete' || e.key === 'Backspace' || e.code === 'KeyX') { e.preventDefault(); const near = list[i + 1] || list[i - 1]; cur = near ? near.dataset.id : null; removeTasks([find(id)], L.removed); }
+    else if (e.code === 'KeyI') { e.preventDefault(); (c.s === 'done' ? cols[0] : c).inp.focus(); }
+  });
+  // mouse: drag a card to a column, between two cards or to the end
+  const line = h('i', { class: 'bd-i' });
+  const drop = e => { const c = cols.find(x => x.el.contains(e.target)); if (!c) return null; const ref = cards(c).find(k => k.dataset.id !== drag && e.clientY < k.getBoundingClientRect().top + k.offsetHeight / 2); return { c, ref }; };
+  root.addEventListener('dragstart', e => { const k = e.target.closest && e.target.closest('.bd-k'); if (!k) return; drag = k.dataset.id; k.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', k.firstChild.textContent); });
+  root.addEventListener('dragover', e => { const to = drag && drop(e); if (!to) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (to.ref) to.ref.before(line); else to.c.list.append(line); });
+  root.addEventListener('drop', e => { const to = drag && drop(e); if (!to) return; e.preventDefault(); line.remove(); place(drag, to.c.s, to.ref && to.ref.dataset.id); });
+  root.addEventListener('dragend', () => { drag = null; line.remove(); for (const k of root.querySelectorAll('.drag')) k.classList.remove('drag'); });
+  draw();
+  return { refresh: draw, configure: () => configureTasks(it, ctx, false), extra: () => doneTasksEntry(mine), tick: () => { if (today() !== day) { day = today(); draw(); } }, show: id => enterTile(it.id, id),
+    enter: id => { inner = it.id; if (!focus(byId(id) || byId(cur) || root.querySelector('.bd-k'))) cols[0].inp.focus(); } };
+};
+
+/* ═════════════ calendar: the month, what is coming, and the next event ═════════════ */
+const CALKEY = 'hud.cal', CAL_TTL = 15 * 60e3;
+const calCache = () => VEGA.notices.events();
+async function fetchCalendar(url) {
+  const r = await fetch(url, { credentials: 'omit' });
+  if (!r.ok) throw new Error(r.status);
+  const text = await r.text();
+  if (!/BEGIN:VCALENDAR/i.test(text.slice(0, 2000))) throw new Error('not a calendar');
+  const d = new Date();                                                  // this month and the two after it: what the tile can show
+  return { t: Date.now(), ...VEGA.ics.occurrences(text, new Date(d.getFullYear(), d.getMonth(), 1).getTime() - 7 * 864e5, new Date(d.getFullYear(), d.getMonth() + 3, 8).getTime()) };
+}
+const clockText = ms => new Intl.DateTimeFormat(S.locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms));
+function openEvent(e, after) {
+  const L = S.ca, long = ms => new Intl.DateTimeFormat(S.locale, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(ms)), last = e.all ? e.end - 1 : e.end, one = W.dayKey(new Date(e.start)) === W.dayKey(new Date(last));
+  const when = e.all ? long(e.start) + (one ? ', ' + L.allDay : ' – ' + long(last)) : `${long(e.start)}, ${clockText(e.start)}${e.end > e.start ? ' – ' + (one ? '' : long(last) + ', ') + clockText(e.end) : ''}`;
+  const link = (u, t, cls) => h('a', { class: 'btn ' + cls, href: safeUrl(u), target: '_blank', rel: 'noopener noreferrer' }, t);
+  openModal(e.title || L.untitled, [h('p', { class: 'ca-w', text: when }), e.place ? h('p', { text: e.place }) : null, e.feed ? h('p', { class: 'note', text: e.feed }) : null, e.text ? h('p', { class: 'ca-x', text: e.text }) : null],
+    [e.url ? link(e.url, L.open, '') : null, e.join ? link(e.join, L.join, 'main') : null, h('button', { class: 'btn', type: 'button', onclick: closeLayer }, S.close)]);
+  if (after) layer.onClose = after;
+  const f = layer.el.querySelector('.mf .main') || layer.el.querySelector('.mf .btn'); f.focus();
+}
+
+MODULES.calendar.render = (body, ctx) => {
+  const it = ctx.it, id = it.id, L = S.ca, root = h('div', { class: 'ca' }), month = h('div', { class: 'ca-m' }), list = h('div', { class: 'ca-l' }), hero = h('div', { class: 'ca-n' }), bar = h('div', { class: 'ca-b' });
+  body.append(root); root.append(month, h('div', { class: 'ca-r' }, hero, bar, list));
+  let sel = today(), day = sel, shift = 0, sig = '', min = 0, busy = false, dead = false, access = true, failed = [];
+  const tried = new Map();                                               // url -> when it last failed: a broken calendar is asked again after five minutes, not every minute
+  const cfg = () => W.calendarCfg(it.cfg), monthOf = n => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() + n, 1); };
+  const things = () => { const c = cfg(); return { events: W.calEvents(c.feeds, calCache()), own: c.mine ? W.boardDates(state, new Date()) : [] }; };
+  const back = key => () => { enterTile(id); const r = [...list.querySelectorAll('.ca-e')].find(x => x.dataset.id === key); if (r) r.focus(); };
+  const openOwn = o => o.kind === 'task' ? openTask(o.ref, back(o.id)) : goTo(`tile:${o.tile}:${o.key || ''}`);
+  const row = (e, d, now) => {
+    const own = !!e.kind, on = !own && !e.all && e.start <= now && e.end > now, past = !own && !e.all && e.end <= now, a = own || e.all ? 0 : W.dayKey(new Date(e.start)) === d;
+    const time = own ? e.time || L.kinds[e.kind] : e.all ? L.allDay : a ? clockText(e.start) : L.until(clockText(e.end));
+    const b = h('button', { class: 'ca-e' + (on ? ' on' : past ? ' past' : ''), type: 'button', 'data-id': e.id, onclick: () => own ? openOwn(e) : openEvent(e, back(e.id)) }, h('span', { class: 'ca-t', text: time }), h('span', { class: 'ca-i' }, h('b', { text: e.title || L.untitled }), !own && (e.place || on) ? h('small', { text: [on && L.until(clockText(e.end)), e.place].filter(Boolean).join(' · ') }) : null));
+    b.style.setProperty('--c', `var(--${e.hue})`);
+    return b;
+  };
+  const title = d => { const n = W.dueDays(d, new Date()), t = new Intl.DateTimeFormat(S.locale, { weekday: 'long', day: 'numeric', month: 'long' }).format(W.parseLocal(d, '')); return n === 0 ? [L.today, t] : n === 1 ? [L.tomorrow, t] : [t, '']; };
+  const drawMonth = ({ events, own }) => {
+    const first = monthOf(shift), grid = W.monthGrid(first.getFullYear(), first.getMonth()), m = first.getMonth();
+    const nav = (n, t, s) => h('button', { type: 'button', class: 'ca-g', tabindex: '-1', disabled: shift + n < 0 || shift + n > 2, title: t, 'aria-label': t, onclick: () => go(W.dayKey(n < 0 && shift + n === 0 ? new Date() : monthOf(shift + n))) }, s);
+    month.replaceChildren(h('div', { class: 'ca-h' }, h('b', { text: new Intl.DateTimeFormat(S.locale, { month: 'long', year: 'numeric' }).format(first) }), nav(-1, L.prev, '‹'), nav(1, L.nextMonth, '›')),
+      h('div', { class: 'ca-d', role: 'group', 'aria-label': L.feeds }, S.hb.stat.weekdays.map(w => h('small', { text: w.slice(0, 2), 'aria-hidden': 'true' })), grid.map(d => {
+        const all = W.dayAgenda(d, events, own), hues = [...new Set(all.map(e => e.hue))].slice(0, 3);
+        const b = h('button', { type: 'button', 'data-d': d, class: [+d.slice(5, 7) - 1 !== m && 'out', d === day && 'now', d === sel && 'sel'].filter(Boolean).join(' '), tabindex: d === sel ? '0' : '-1', 'aria-pressed': String(d === sel), 'aria-label': title(d).filter(Boolean).join(', ') + (all.length ? ', ' + L.count(all.length) : ''), onclick: () => go(d) }, String(+d.slice(8)),
+          h('span', {}, hues.map(c => { const i = h('i'); i.style.background = `var(--${c})`; return i; })));
+        return b;
+      })));
+  };
+  const drawHero = events => {
+    const now = Date.now(), timed = events.filter(e => !e.all && e.end > now), on = timed.filter(e => e.start <= now).pop(), next = timed.find(e => e.start > now), soon = next && next.start - now < 864e5 ? next : null;
+    const e = soon && (!on || soon.start - now < 15 * 6e4) ? soon : on;
+    ctx.setStatus(e ? e === on ? L.now : L.inMin(Math.ceil((e.start - now) / 6e4)) : '');
+    hero.hidden = !e; if (!e) return hero.replaceChildren();
+    hero.style.setProperty('--c', `var(--${e.hue})`);
+    hero.replaceChildren(...[h('div', {}, h('small', { text: e === on ? `${L.now}, ${L.until(clockText(e.end))}` : `${L.next} · ${clockText(e.start)} · ${L.inMin(Math.ceil((e.start - now) / 6e4))}` }), h('b', { text: e.title || L.untitled })), e.join ? h('a', { class: 'btn main', href: safeUrl(e.join), target: '_blank', rel: 'noopener noreferrer' }, L.join) : null].filter(Boolean));
+  };
+  const drawBar = () => {
+    const btn = (t, fn) => h('button', { class: 'btn', type: 'button', onclick: fn }, t);
+    bar.replaceChildren(...(!access ? [h('span', { text: L.needAccess }), btn(L.allow, async () => { if (await ensureOrigin(origins(cfg().feeds))) load(true); else toast(L.denied); })] : failed.length ? [h('span', { text: L.failed(failed.join(', ')) }), btn(L.retry, () => load(true))] : []));
+    bar.hidden = !bar.firstChild;
+  };
+  const draw = () => {
+    const c = cfg(), t = things(), now = Date.now(), a = document.activeElement, held = root.contains(a) ? a.dataset : null;
+    root.classList.toggle('no-m', !c.month);
+    drawMonth(t); drawHero(t.events); drawBar();
+    const days = Array.from({ length: c.days }, (_, i) => W.addDays(sel, i)), groups = days.map(d => [d, W.dayAgenda(d, t.events, t.own)]).filter(([d, l]) => l.length || d === sel);
+    const empty = groups.length === 1 && !groups[0][1].length;
+    list.replaceChildren(...groups.map(([d, l]) => { const [x, y] = title(d); return h('section', {}, h('h3', {}, h('span', { text: x }), y ? h('small', { text: y }) : null), l.length ? l.map(e => row(e, d, now)) : h('p', { class: 'ca-0', text: empty ? L.freeDays(c.days) : L.free })); }),
+      ...(empty && !c.feeds.length ? [h('div', { class: 'ca-s' }, h('p', { text: L.start }), h('button', { class: 'btn', type: 'button', onclick: configure }, L.connect))] : []));
+    if (held) { const f = held.d ? month.querySelector(`[data-d="${sel}"]`) : held.id ? [...list.querySelectorAll('.ca-e')].find(e => e.dataset.id === held.id) : null; if (f) f.focus(); }
+    sig = JSON.stringify(t); min = Math.floor(now / 6e4);
+  };
+  // choose a day; the month follows it, as far as there is data
+  const go = d => {
+    const n = (+d.slice(0, 4) - new Date().getFullYear()) * 12 + +d.slice(5, 7) - 1 - new Date().getMonth();
+    if (n < 0 || n > 2) return;
+    shift = n; sel = d; draw(); const b = month.querySelector(`[data-d="${d}"]`); if (b && document.activeElement !== document.body) b.focus();
+  };
+  const origins = feeds => [...new Set(feeds.map(f => feedOrigin(f.url)).filter(Boolean))];
+  async function load(force) {
+    const feeds = cfg().feeds; if (busy || dead || !feeds.length) return;
+    access = await hasOrigin(origins(feeds)); if (dead) return;
+    if (!access) return drawBar();
+    const old = calCache(), due = feeds.filter(f => force || !(Date.now() - tried.get(f.url) < CAL_TTL / 3) && ( !old[f.url] || Date.now() - old[f.url].t > CAL_TTL || W.dayKey(new Date(old[f.url].t)).slice(0, 7) !== today().slice(0, 7)));
+    if (!due.length) return drawBar();
+    busy = true;
+    const got = await Promise.all(due.map(f => fetchCalendar(f.url).then(r => [f, r], () => [f, null])));
+    busy = false; if (dead) return;
+    for (const [f, r] of got) if (r) tried.delete(f.url); else tried.set(f.url, Date.now());
+    failed = cfg().feeds.filter(f => tried.has(f.url)).map(f => f.name || host(f.url));
+    const used = new Set(state.ws.flatMap(w => w.items).filter(i => i.type === 'calendar').flatMap(i => W.calendarCfg(i.cfg).feeds.map(f => f.url))), next = Object.fromEntries(Object.entries({ ...calCache(), ...Object.fromEntries(got.filter(x => x[1]).map(([f, r]) => [f.url, r])) }).filter(([u]) => used.has(u)));
+    try { localStorage.setItem(CALKEY, JSON.stringify(next)); } catch { /* storage full: keep showing the previous copy */ }
+    draw(); syncBell();
+  }
+  const configure = () => {
+    const c = cfg(), name = mkText(S.cf.name, c.name, S.cf.namePh, 40), days = h('input', { class: 'fi', type: 'number', min: 1, max: 31, value: c.days, 'aria-label': L.days }), mine = mkChk(c.mine), mon = mkChk(c.month), err = h('div', { class: 'note', role: 'alert' });
+    const ed = listEditor(c.feeds, f => { const n = mkText(L.feedName, f.name, L.feedName, 60), u = mkText(L.feedUrl, f.url, L.feedUrlPh, 1000), hue = huePicker(f.color); return { el: h('div', { class: 'led-f' }, n, u, hue.el), read: () => ({ id: f.id, name: n.value.trim(), url: u.value.trim(), color: hue.read() }), focus: () => u.focus() }; },
+      () => ({ id: uid(), name: '', url: '', color: W.HUES[(6 + ed.read().length * 3) % 8] }), W.CAL_FEEDS_MAX);
+    cfgModal(MODULES.calendar.title, [fld(S.cf.name, name), h('h3', { text: L.feeds }), h('div', { class: 'note', text: L.how }), ed.el, err, h('div', { class: 'note', text: L.secret }), fld(L.days, days), chkRow(L.mine, mine), chkRow(L.month, mon)], async () => {
+      const feeds = ed.read().filter(f => f.name || f.url);
+      if (feeds.some(f => !W.calUrl(f.url))) { err.textContent = L.badUrl; return; }
+      const clean = W.calendarCfg({ feeds }).feeds, ask = clean.length ? ensureOrigin(origins(clean)) : Promise.resolve(true);      // asked right away, while this is still the user's click
+      applyCfg(it, ctx, { name: name.value.trim(), feeds: clean.length ? clean : undefined, days: +days.value === 7 ? undefined : clamp(parseInt(days.value, 10) || 7, 1, 31), mine: mine.checked ? undefined : false, month: mon.checked ? undefined : false });
+      closeLayer(); failed = []; draw();
+      if (!await ask) toast(L.denied);
+      load(true);
+    });
+    if (!c.feeds.length) ed.add({ id: uid(), name: '', url: '', color: W.HUES[6] }, true);
+  };
+  root.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const dir = DIRS[e.code], d = e.target.dataset.d, rows = [...list.querySelectorAll('.ca-e')], i = rows.indexOf(e.target);
+    if (e.code === 'KeyT') { e.preventDefault(); go(today()); }
+    else if (d && dir) { e.preventDefault(); go(W.addDays(d, { l: -1, r: 1, u: -7, d: 7 }[dir])); }
+    else if (d && (e.code === 'PageUp' || e.code === 'PageDown')) { e.preventDefault(); const n = shift + (e.code === 'PageDown' ? 1 : -1); if (n >= 0) go(n ? W.dayKey(monthOf(n)) : today()); }
+    else if (d && e.key === 'Enter') { if (rows.length) { e.preventDefault(); rows[0].focus(); } }
+    else if (i >= 0 && (dir === 'u' || dir === 'd')) { e.preventDefault(); const r = rows[i + (dir === 'd' ? 1 : -1)]; if (r) r.focus(); }
+    else if (i >= 0 && dir === 'l') { const b = month.querySelector('.sel'); if (b) { e.preventDefault(); b.focus(); } }
+  });
+  draw(); load(false);
+  const iv = setInterval(() => load(false), 60e3);
+  return {
+    refresh: draw, configure, links: () => { if (JSON.stringify(things()) !== sig) draw(); }, destroy: () => { dead = true; clearInterval(iv); },
+    extra: () => cfg().feeds.length ? [{ label: L.refresh, hint: '', run: () => load(true) }] : [],
+    tick: () => { if (today() !== day) { if (sel === day) { sel = today(); shift = 0; } day = today(); draw(); } else if (Math.floor(Date.now() / 6e4) !== min) draw(); },
+    enter: () => { inner = id; const b = month.querySelector('.sel'); if (b) b.focus(); if (!b || document.activeElement !== b) { const r = list.querySelector('.ca-e') || list.querySelector('.btn'); if (!r) { inner = null; return false; } r.focus(); } },
+  };
 };
 
 MODULES.notes.render = (body, ctx) => {
@@ -1414,14 +1683,12 @@ const goalRead = id => W.goalCells(state.data[id]);
 const goalWrite = (id, cells) => { state.data[id] = { ...state.data[id], cells }; save(); };
 const goalLinks = id => W.goalHabits(state, id, W.dayKey(new Date()));
 const goalStatus = s => ({ s, f: s === 'done' ? W.dayKey(new Date()) : '' });      // f: the day it was finished, for the weekly review
-// Ukrainian ways to say how often, next to the English ones in W.guessWhen.
-const WHEN_UK = { times: /(\d)\s*(?:[xх×*]|раз\S*|дн\S*)?\s*(?:на|в)\s*тиждень/, weekly: /щотиж|на тиждень/, days: [['понеділ'], ['вівтор'], ['середа', 'середу', 'середи', 'середам'], ['четвер'], ['ятниц'], ['субот'], ['неділ']] };
 // Turn an action into a habit: into a habits tile that has room, or a new one next to the map.
 function trackGoal(goalTile, key) {
   const cells = goalRead(goalTile), t = W.goalCell(cells, key).t.trim(), at = w => w.items.find(i => i.type === 'habits' && W.habitsData(state.data[i.id]).habits.length < W.HABITS_MAX);
   let it = at(ws()) || state.ws.map(at).find(Boolean);
   if (!it) { const [w, hh] = META.habits.def; it = { id: uid(), type: 'habits', ...firstFree(ws().items, w, hh), w, h: hh, cfg: {} }; ws().items.push(it); buildTile(it); setFocus(focusId); layoutAll(); }
-  const x = { id: uid(), name: t.slice(0, 60), color: W.goalHue(cells, W.goalArea(key)), target: 1, ...W.guessWhen(t, WHEN_UK), goal: { tile: goalTile, key } };
+  const x = { id: uid(), name: t.slice(0, 60), color: W.goalHue(cells, W.goalArea(key)), target: 1, ...W.guessWhen(t, VEGA.words.when), goal: { tile: goalTile, key } };
   const d = isObjGuard(state.data[it.id]) ? state.data[it.id] : {};
   state.data[it.id] = { ...d, habits: [...(Array.isArray(d.habits) ? d.habits : []), x] };
   habitEdited(it.id);
@@ -1740,7 +2007,7 @@ const N = VEGA.notices;
 let bellSig = '', bellList = [];
 // Work the list out again and bring everything that shows it up to date: after every save, once a minute, and after a sync.
 function syncBell() {
-  bellList = W.notices(state, new Date());
+  bellList = W.notices(state, new Date(), N.events());
   const sig = JSON.stringify(bellList), fresh = bellList.filter(n => n.fresh).length, b = $('#bell');
   for (const r of tiles.values()) if (r.api.links) r.api.links();       // a habit marked anywhere moves its goal
   if (sig === bellSig && b.firstChild) return;
@@ -1757,7 +2024,7 @@ const inbox = (what, ids) => { state.inbox = W.inboxMark(state.inbox, what, ids,
 // `again` redraws whoever shows the list, right after the change.
 const noticeActions = again => ({
   open: n => { closeLayer(); goTo(N.target(n)); },
-  mark: n => { bumpHabit(n.tile, n.own); again(); },
+  mark: n => { if (N.mark(state, n, W.dayKey(new Date()))) { if (n.kind === 'task') tasksChanged(); else habitEdited(n.tile); } again(); },
   dismiss: n => { inbox('gone', [n.id]); again(); },
 });
 function clearNotices(list, again) {
@@ -1769,6 +2036,8 @@ function clearNotices(list, again) {
 function goTo(to) {
   const [what, id, ref] = to.split(':');
   if (what === 'week') return openReview(W.parseLocal(id, '') ? id : undefined);
+  if (what === 'task') return openTask(id);
+  if (what === 'tasks') { const all = state.ws.flatMap(w => w.items), t = all.find(x => x.type === 'tasks') || all.find(x => x.type === 'board'); if (t) goTo(`tile:${t.id}:`); return; }
   const i = state.ws.findIndex(w => w.items.some(t => t.id === id));
   if (what !== 'tile' || i < 0) return;
   closeLayer();
@@ -1776,16 +2045,16 @@ function goTo(to) {
   setFocus(id);
   const r = tiles.get(id); if (!r) return;
   if (r.el.scrollIntoView) r.el.scrollIntoView({ block: 'nearest' });
-  if (r.api.show) r.api.show(ref);
+  if (r.api.show) r.api.show(ref); else enterTile(id);
 }
 function openBell() {
   const again = layer && layer.bell; closeLayer(); if (again) return;
   const L = S.nt, box = h('div', { class: 'nt-p', role: 'dialog', 'aria-label': L.title }), opener = document.activeElement;
-  let list = W.notices(state, new Date());
+  let list = W.notices(state, new Date(), N.events());
   const news = new Set(list.filter(n => n.fresh).map(n => n.id));                // stays marked as new while the panel is open
   const draw = () => {
     const now = new Date(), row = N.rowOf(box), held = document.activeElement.dataset.id;
-    list = W.notices(state, now).map(n => ({ ...n, fresh: news.has(n.id) }));
+    list = W.notices(state, now, N.events()).map(n => ({ ...n, fresh: news.has(n.id) }));
     const habits = N.habits(state, now, x => { bumpHabit(x.tile, x.own); draw(); });
     box.replaceChildren(...[
       h('div', { class: 'nt-t' }, h('b', { text: L.title }), list.length ? h('button', { class: 'btn', type: 'button', onclick: () => clearNotices(list, () => { if (box.isConnected) draw(); }) }, L.clearAll) : null,
@@ -1810,7 +2079,7 @@ MODULES.inbox.render = (body, ctx) => {
   const id = ctx.it.id, box = h('div', { class: 'nt-w' }); body.append(box);
   let sig = '';
   const draw = () => {
-    const list = W.notices(state, new Date()), row = N.rowOf(box), next = JSON.stringify(list);
+    const list = W.notices(state, new Date(), N.events()), row = N.rowOf(box), next = JSON.stringify(list);
     if (next === sig) return;
     sig = next;
     ctx.setStatus(list.length ? String(list.length) : '');
@@ -1820,11 +2089,11 @@ MODULES.inbox.render = (body, ctx) => {
   };
   draw();
   // on screen and looked at: moving onto the list counts as seeing it
-  const seen = () => { const ids = W.notices(state, new Date()).filter(n => n.fresh).map(n => n.id); if (ids.length) inbox('seen', ids); };
+  const seen = () => { const ids = W.notices(state, new Date(), N.events()).filter(n => n.fresh).map(n => n.id); if (ids.length) inbox('seen', ids); };
   box.addEventListener('focusin', seen); box.addEventListener('pointerleave', seen);
   return {
     refresh: draw, configure: () => { openSettings(); const t = $('#set-notify'); if (t && t.scrollIntoView) t.scrollIntoView(); },
-    extra: () => [...(W.collect(state).habits.length ? [{ label: S.rv.short, hint: '', run: () => openReview() }] : []), ...(W.notices(state, new Date()).length ? [{ label: S.nt.clearAll, hint: '', run: () => clearNotices(W.notices(state, new Date()), draw) }] : [])],
+    extra: () => [...(W.collect(state).habits.length ? [{ label: S.rv.short, hint: '', run: () => openReview() }] : []), ...(W.notices(state, new Date(), N.events()).length ? [{ label: S.nt.clearAll, hint: '', run: () => clearNotices(W.notices(state, new Date(), N.events()), draw) }] : [])],
     enter: () => { inner = id; if (!N.focusRow(box, 0)) { inner = null; return false; } },
   };
 };
@@ -3195,7 +3464,7 @@ function buildRows(q, ext) {
   q = q.trim();
   if (!q) return commands().filter(c => !c.only).slice(0, 9);
   let m;
-  if ((m = q.match(/^\+\s*(.+)$/))) return [{ label: S.addTask(m[1]), hint: S.hintTasks, color: 'var(--green)', run: () => addTask(m[1]) }];
+  if ((m = q.match(/^\+\s*(.+)$/))) { const p = readTask(m[1]); return [{ label: S.addTask(p.text), hint: taskHint(p) || S.hintTasks, color: 'var(--green)', run: () => addTask(m[1]) }]; }
   if ((m = q.match(/^!(\S+)\s+(.+)$/)) && state.settings.engines[m[1]]) {
     const [u, n] = state.settings.engines[m[1]];
     return [{ label: S.searchIn(n, m[2]), hint: '!' + m[1], color: 'var(--blue)', run: e => openUrl(u + encodeURIComponent(m[2]), e && (e.ctrlKey || e.metaKey)) }];

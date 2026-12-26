@@ -7,7 +7,7 @@
 **Visual Everyday Grid Assistant**
 
 A keyboard-first tiling start page for Firefox and Chrome.<br>
-Goal map, habit tracker, clock, weather, focus timer, tasks, notes, links, world clocks, countdowns, currency and crypto rates and ambient sounds on a grid you rearrange without touching the mouse.
+Calendar, tasks and a task board, goal map, habit tracker, clock, weather, focus timer, notes, links, world clocks, countdowns, currency and crypto rates and ambient sounds on a grid you rearrange without touching the mouse.
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Manifest V3](https://img.shields.io/badge/manifest-V3-informational)
@@ -33,9 +33,9 @@ A new tab is the page you see a hundred times a day. VEGA makes it calm, fast an
 
 | | |
 | --- | --- |
-| **Widgets** | Clock (7 styles), weather, focus timer, tasks, notes, link groups, power outage schedule, world clocks, countdown, currency rates, ambient sounds, air-raid alerts, daylight (sunrise/sunset), bookmarks, RSS reader. Each adapts its layout to the size you give it and has its own settings. See [docs/WIDGETS.md](docs/WIDGETS.md). |
+| **Widgets** | Calendar, tasks, task board, goal map, habits, notifications, clock (7 styles), weather, focus timer, notes, link groups, power outage schedule, world clocks, countdown, currency rates, ambient sounds, air-raid alerts, daylight (sunrise/sunset), bookmarks, RSS reader. Each adapts its layout to the size you give it and has its own settings. See [docs/WIDGETS.md](docs/WIDGETS.md). |
 | **Workspaces** | Up to nine boards (`1`–`9`), i3-style, each with its own layout. Send a tile to another workspace with `Shift`+`1`–`9`, the tile menu, the command bar, or by dragging it onto the workspace button. |
-| **Command bar** | `/` or `Ctrl+K`. Fuzzy search over your links and commands. `! g query` searches a specific engine, `+ buy milk` adds a task. Typing in the wrong layout is detected. |
+| **Command bar** | `/` or `Ctrl+K`. Fuzzy search over your links and commands. `! g query` searches a specific engine, `+ buy milk @tomorrow` adds a task. Typing in the wrong layout is detected. |
 | **Tile menu** | Hover a tile, or press `M`: delete, duplicate, move to a workspace, reset size. |
 | **Undo** | `Z` undoes deletes, duplicates, resets and moves, up to 20 steps. Notes come back with a restored tile. |
 | **Themes** | Gruvbox Material (default), Tokyo Night, Catppuccin Mocha, Nord, Rosé Pine, Paper (light), Arc Reactor. Live preview, optional accent colour. All pass WCAG AA contrast. |
@@ -51,6 +51,14 @@ A new tab is the page you see a hundred times a day. VEGA makes it calm, fast an
 <p align="center">
   <img src="docs/img/themes.png" alt="Seven themes" width="100%">
 </p>
+
+## Calendar, tasks and the board
+
+<p align="center"><img src="docs/img/calendar-tasks.png" alt="Calendar, tasks and the task board" width="90%"></p>
+
+Tasks take a priority, tags and a date as you type: `Write the report !high #work @fri`. The **board** shows the same tasks in three columns. The **calendar** puts them next to your goal dates, countdowns and the events of any calendar that has an ICS address.
+
+**Google Calendar:** on calendar.google.com open the calendar's *Settings and sharing*, scroll to *Integrate calendar* and copy the *Secret address in iCal format*. In VEGA: calendar tile → `m` → *Configure…* → paste it. The connection is read-only. Anyone who has this address can read that calendar, so keep it private; it is part of the file when you export your data. Google can take several hours to pass changes on through it.
 
 ## Goal map and habits
 
@@ -109,7 +117,7 @@ Shortcuts are matched by physical key (`event.code`), so they work with any keyb
 | `,` | Settings |
 | `?` | Keyboard shortcuts |
 
-Inside a tile: **notes** `Enter` puts the caret in the text; **tasks** `↓`/`↑` or `j`/`k` move, `Space` ticks, `x` removes, `i` types a new one; **links** arrows or `h j k l` move to the nearest link, `Enter` opens it, `Ctrl+Enter` opens a new tab; **goal map** arrows or `h j k l` walk the cells, `Space` changes an action's status, `Enter` opens the editor (there: arrows move, typing writes, `Enter` goes to the next cell, `Delete` clears); **habits** `↑`/`↓` pick a habit, `←`/`→` pick a day, `Space` marks it, `S` opens the statistics.
+Inside a tile: **notes** `Enter` puts the caret in the text; **tasks** `↓`/`↑` or `j`/`k` move, `Space` ticks, `e` edits, `p` changes the priority, `x` removes, `i` types a new one; **task board** arrows walk, `Shift` + arrows move the card, `Space` sends it to the next column, `Enter` opens it, `x` removes it, `i` types a new one; **calendar** arrows choose a day, `Page Up`/`Page Down` a month, `t` goes to today, `Enter` goes to the day's list; **links** arrows or `h j k l` move to the nearest link, `Enter` opens it, `Ctrl+Enter` opens a new tab; **goal map** arrows or `h j k l` walk the cells, `Space` changes an action's status, `Enter` opens the editor (there: arrows move, typing writes, `Enter` goes to the next cell, `Delete` clears); **habits** `↑`/`↓` pick a habit, `←`/`→` pick a day, `Space` marks it, `S` opens the statistics.
 
 A habit can be due every day, on chosen days, or a number of times a week, and any action on the goal map becomes one with *Track as a habit*. **Notifications** (`N`, the bell in the footer, a tile, or VEGA's toolbar button) tell you what still needs you today, and on Sunday evening the **weekly review** shows how the week went. VEGA has no background process: notifications are worked out while a VEGA page or the popup is open.
 
@@ -162,7 +170,7 @@ Firefox puts the cursor in the address bar on a new tab, so shortcuts do nothing
 
 ## Privacy and permissions
 
-VEGA collects nothing. Data stays in your browser. The ambient sounds widget streams recordings from archive.org only while a sound is playing; the rates widget contacts the source you choose. Nothing is contacted otherwise.
+VEGA collects nothing. Data stays in your browser. The ambient sounds widget streams recordings from archive.org only while a sound is playing; the rates widget contacts the source you choose; RSS and calendar tiles contact the addresses you give them. Nothing is contacted otherwise.
 
 | Permission | Required | Used for |
 | --- | --- | --- |
@@ -176,7 +184,7 @@ VEGA collects nothing. Data stays in your browser. The ambient sounds widget str
 | `https://api.alerts.in.ua/*` | optional | The air-raid alerts widget, official per-oblast status. Asked when you save a token. |
 | `https://api.kudyletyt.com/*` | optional | The air-raid alerts widget, optional live drone/missile tracks (unofficial, see above). Asked only if you turn it on. |
 | `tabs`, `bookmarks`, `history` | optional | Searching them from the command bar, or browsing bookmarks in a Bookmarks tile (same bundled permission either way). Asked when you enable either. |
-| `*://*/*` | optional | The RSS reader. A feed's address is whatever you paste in, so this is declared to make per-feed requests possible at all — but only the specific site of each feed you actually add is ever asked for or granted, one host at a time, the same way the rates and outages widgets ask for their own fixed hosts. |
+| `*://*/*` | optional | The RSS reader and the calendar. A feed's address is whatever you paste in, so this is declared to make per-feed requests possible at all — but only the specific site of each feed you actually add is ever asked for or granted, one host at a time, the same way the rates and outages widgets ask for their own fixed hosts. |
 | `sessions` | optional | Hiding the helper tab of "Focus the page" from recently closed tabs. Asked when you enable it. |
 
 Where data lives:
@@ -187,6 +195,7 @@ Where data lives:
 | `localStorage` `hud.v1.backup` | A copy of your previous data, taken before an update, import or reset |
 | `localStorage` `hud.weather` | Weather cache (15 minutes) |
 | `localStorage` `hud.outage` | Outage schedule cache (the last few schedules) |
+| `localStorage` `hud.cal` | Events of the calendars you connected, this month and the next two (15 minutes) |
 | IndexedDB `vega` | A local wallpaper file, if you chose one |
 
 Wallpaper files are not part of exports. Move between browsers with **Settings → Export**, then **Import** in the other browser.
@@ -217,6 +226,8 @@ npm test      # grid engine, data migration, moves and undo, keyboard modes, the
 | `bgstore.js` | IndexedDB storage for a local wallpaper |
 | `outage.js` | Outage schedule logic (parsing, state, countdown), pure functions |
 | `geo.js` | Simplified Ukraine oblast and raion outlines (© OpenStreetMap contributors, ODbL; raions from kudyletyt.com), pure data |
+| `ics.js` | Calendar files: parsing, repeating events, time zones, pure functions |
+| `lang.js` | Ukrainian words understood in typed input, pure data |
 | `widgets.js` | Settings, formatting and estimates for the 0.5+ widgets, pure functions |
 | `app.js` | Widgets, command bar, hotkeys, rendering |
 | `popup.*`, `options.*` | Toolbar menu and the add-ons Preferences entry |
@@ -238,9 +249,10 @@ See the checklist in [docs/WIDGETS.md](docs/WIDGETS.md#checklist) and the [chang
 - **0.7** Links: each tile now owns its groups outright, with an in-page editor (no more JSON) (shipped). A Daylight widget (sunrise, sunset, day length, offline), a Bookmarks widget, and an RSS reader (feeds merged newest-first, each fetched and cached on its own) (shipped).
 - **0.9** Notifications (bell, tile, toolbar popup), weekly review, habit schedules, goal actions tracked as habits (shipped).
 - **0.8** Goal map (a 9×9 mandala chart with an in-place editor, hints and Ohtani's own sheet as an example) and a habit tracker (shipped).
-- **Next** live target positions for air-raid alerts, once a source permits reuse.
+- **0.10** Calendar (ICS, Google Calendar through its secret address), tasks with dates, priorities and tags, a task board (shipped).
+- **Next** GitHub panel; live target positions for air-raid alerts, once a source permits reuse.
 - **Ideas** a radio/music player, recorded sound loops.
-- **Later** GitHub panel (pull requests, reviews, CI), calendar (ICS) and Google Calendar/Tasks, Jira panel and Jira-style tasks with a board view, optional AI in the command bar (your own key, stored locally), browser sync, packaging scripts, English/Ukrainian UI switch, config export/import as a shareable code (your whole setup — workspaces, tile layout, widget settings — packed into one string someone else can paste in to reproduce it exactly, the way CS2 shares a settings/config string).
+- **Later** Google Calendar/Tasks through sign-in, Jira panel, optional AI in the command bar (your own key, stored locally), browser sync, packaging scripts, the interface in six languages (before 1.0), config export/import as a shareable code (your whole setup — workspaces, tile layout, widget settings — packed into one string someone else can paste in to reproduce it exactly, the way CS2 shares a settings/config string).
 
 ## License
 

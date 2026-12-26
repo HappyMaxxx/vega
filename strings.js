@@ -6,7 +6,7 @@ const S = {
   lang: 'en', locale: 'en-GB',
 
   // modules
-  mod: { clock: 'clock', weather: 'weather', timer: 'focus', tasks: 'tasks', notes: 'notes', links: 'links', outage: 'outages', ambient: 'sounds', rates: 'rates', countdown: 'countdown', worldclock: 'world clocks', alerts: 'alerts', daylight: 'daylight', bookmarks: 'bookmarks', rss: 'RSS reader', goals: 'goal map', habits: 'habits', inbox: 'notifications' },
+  mod: { clock: 'clock', weather: 'weather', timer: 'focus', tasks: 'tasks', notes: 'notes', links: 'links', outage: 'outages', ambient: 'sounds', rates: 'rates', countdown: 'countdown', worldclock: 'world clocks', alerts: 'alerts', daylight: 'daylight', bookmarks: 'bookmarks', rss: 'RSS reader', goals: 'goal map', habits: 'habits', inbox: 'notifications', board: 'task board', calendar: 'calendar' },
   addModule: 'Add',
   moduleWord: 'module',
 
@@ -60,10 +60,27 @@ const S = {
   wx: { clear: 'clear', mostlyClear: 'mostly clear', partly: 'partly cloudy', cloudy: 'cloudy', fog: 'fog', drizzle: 'drizzle', rain: 'rain', snow: 'snow', showers: 'showers', snowShowers: 'snow showers', storm: 'thunderstorm' },
 
   // tasks / notes / links
-  taskPlaceholder: 'new task, Enter', taskNew: 'New task', taskDone: 'Toggle done', taskDelete: 'Delete',
+  taskPlaceholder: 'new task  !high #tag @fri', taskNew: 'New task', taskDone: 'Toggle done', taskDelete: 'Delete',
   taskDeleteAria: 'Delete task', taskAdded: 'Task added',
   tasksEmpty: 'Nothing here yet. Add a task above, or press / and type "+ text".',
   tasksOpen: (n) => `${n} open`,
+  tk: {
+    pri: 'Priority', pris: { low: 'Low', '': 'Normal', high: 'High' }, due: 'Date', tags: 'Tags', tagsPh: 'work, home', note: 'Note', notePh: 'Details, links, the next small step…', text: 'Task', edit: 'Edit task', status: 'Status', states: { '': 'To do', doing: 'Doing', done: 'Done' },
+    quick: { today: 'Today', tomorrow: 'Tomorrow', week: 'In a week', none: 'No date' }, remove: 'Delete', removed: 'Task deleted', cleared: (n) => `${n} done ${n === 1 ? 'task' : 'tasks'} deleted`, clearDone: 'Delete all done', gone: 'This task no longer exists',
+    late: (n) => n === 1 ? '1 day late' : `${n} days late`, hasNote: 'has a note', high: 'high priority', low: 'low priority',
+    popup: 'Add a task: call Ann !high @fri', added: (t) => `Added: ${t}`,
+    tag: 'Only this tag', tagNote: 'Leave empty for every task. With a tag, new tasks added here get it by themselves.', sort: 'Order', sorts: { smart: 'What matters first', added: 'As added' },
+    boardEmpty: 'Nothing here', addTo: (c) => `Add to ${c}`, moved: (c) => `Moved to ${c}`, boardKeys: 'Arrows walk the board, Shift + arrows move the card, Space moves it on, Enter opens it, I adds',
+  },
+  ca: {
+    now: 'now', next: 'Next', until: (t) => `until ${t}`, inMin: (n) => n < 1 ? 'now' : n < 60 ? `in ${n} min` : n < 1440 ? `in ${Math.floor(n / 60)} h${n % 60 ? ` ${n % 60} min` : ''}` : `in ${Math.round(n / 1440)} d`, allDay: 'all day', join: 'Join', open: 'Open in the calendar', untitled: 'Busy',
+    today: 'Today', tomorrow: 'Tomorrow', free: 'Nothing planned', freeDays: (n) => n === 1 ? 'Nothing planned for this day.' : `Nothing planned for ${n} days.`, prev: 'Previous month', nextMonth: 'Next month', count: (n) => n === 1 ? '1 thing' : `${n} things`, kinds: { task: 'task', goal: 'goal', event: 'countdown' },
+    start: 'Your tasks, goals and countdowns show up here by date. Connect a calendar to see its events too.', connect: 'Connect a calendar', allow: 'Allow access', needAccess: 'VEGA needs permission to read these calendars.', denied: 'Permission not granted.',
+    failed: (n) => `Could not refresh ${n}.`, retry: 'Retry', refresh: 'Refresh calendars',
+    feeds: 'Calendars', feedName: 'Name (optional)', feedUrl: 'Calendar address (ICS)', feedUrlPh: 'https://… .ics', badUrl: 'Every calendar needs an address starting with https:// or webcal://', max: 'Ten calendars at most.',
+    how: 'Google: calendar settings → Integrate calendar → Secret address in iCal format. Outlook, Apple and Proton: publish or share the calendar and copy its ICS link.', secret: 'Such an address opens your calendar to anyone who has it. It stays in this browser, and is part of the file when you export your data.',
+    days: 'Days in the list', mine: 'Show my tasks, goals and countdowns', month: 'Show the month when there is room',
+  },
   notesPlaceholder: 'notes…', notesLabel: 'Notes',
   linksEmpty: 'No links here yet. Add some in Configure…',
   // outages (UI namespace `S.ou`, plus legacy keys kept for compatibility)
@@ -188,6 +205,7 @@ const S = {
     [['e'], 'Edit mode: grid, tile menus, link tab picker'],
     [['m'], 'Menu of the focused tile (delete, duplicate, move, reset size)'],
     [['Enter'], 'Go inside the focused tile: type in notes, walk through tasks and links with arrows or h j k l. Esc comes back'],
+    [['e', 'p'], 'Inside tasks: edit the task, change its priority'],
     [['n'], 'Notifications: arrows move, Enter opens, D marks a habit done, X clears'],
     [['a'], 'Add a module'],
     [['x', 'z'], 'Delete the focused tile, undo (up to 20 steps)'],
@@ -229,7 +247,7 @@ const S = {
   setFocusForget: 'Hide the helper tab from "recently closed" (asks for the sessions permission)',
   focusNote: 'Works by re-opening the new tab once, so it may flicker briefly. Hotkeys then work immediately.',
   popupOpen: 'Open VEGA', popupSettings: 'Settings',
-  setNotify: 'Notifications', notifyKinds: { habits: 'Habits still open', goals: 'Dates on the goal map', week: 'Weekly review', wins: 'Streak milestones', events: 'Countdowns, today and tomorrow' },
+  setNotify: 'Notifications', notifyKinds: { calendar: 'Calendar events, 10 minutes before', tasks: 'Tasks due today or late', habits: 'Habits still open', goals: 'Dates on the goal map', week: 'Weekly review', wins: 'Streak milestones', events: 'Countdowns, today and tomorrow' },
   setNotifyHour: 'Evening starts at', notifyHourNote: 'Habits you have not done yet are mentioned from this hour on.', setBadge: 'Number on the toolbar button',
   setTheme: 'Theme', setAccent: 'Accent colour', accentAuto: 'Theme colour', accentReset: 'Reset accent',
   // widget settings (shared)
@@ -423,6 +441,9 @@ const S = {
       risk: (f) => [`Keep the streak: ${f.name}`, `${f.n} ${f.unit}s in a row, and today is still open.`],
       open: (f) => [f.one ? `Still open: ${f.names[0]}` : `${f.names.length} habits still open`, f.one ? 'There is time left today.' : f.names.join(', ')],
       win: (f) => [`${f.n} ${f.unit}s: ${f.name}`, 'In a row, without a miss. Well done.'],
+      meet: (f) => [f.text || 'Busy', [f.mins > 0 ? `Starts in ${f.mins} min` : 'Just started', f.place].filter(Boolean).join(' · ')],
+      task: (f) => [f.text, f.days ? `Task: ${f.days === -1 ? '1 day' : `${-f.days} days`} late.` : 'Task: due today.'],
+      tasks: (f) => [`${f.n} tasks need you${f.late ? `, ${f.late} late` : ''}`, f.names.join(', ') + '…'],
       late: (f) => [f.text, `Goal map: ${f.days === -1 ? '1 day' : `${-f.days} days`} past its date. Do it, or give it a new one.`],
       today: (f) => [f.text, 'Goal map: today is the day.'], soon: (f) => [f.text, `Goal map: ${f.days === 1 ? 'tomorrow' : `in ${f.days} days`}.`],
       event: (f) => [f.text || 'Countdown', (f.days ? 'Tomorrow' : 'Today') + (f.time ? ` at ${f.time}` : '')],

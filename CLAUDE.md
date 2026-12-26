@@ -69,6 +69,8 @@ list of standing constraints, not a replacement for them.
 | `strings.js` | every user-visible string (`S.*`), plus `S.mod` (widget type → display name) |
 | `state.js` | storage shape, `normalize()` (migration), load/save |
 | `geo.js` | geography data (oblast/raion boundaries etc. for the alerts widget) |
+| `ics.js` | **pure** calendar-file parser: repeating events, exceptions, time zones |
+| `lang.js` | Ukrainian words understood in typed input (`VEGA.words`); the only place for them outside `outage.js`/`geo.js` |
 | `outage.js` | power-outage schedule sources/parsing |
 | `bgstore.js`, `popup.html/js/css`, `options.html/js` | extension background bits, toolbar popup, options page |
 | `manifest.json` | MV3 manifest — permissions, version |
@@ -193,19 +195,28 @@ colour dots are `huePicker` in `app.js`. User content lives in
 `widgets.js`) and a generic `extra()` widget hook for tile-menu entries.
 No new permissions, no data-model changes.
 
-0.9.0 is not yet committed: habit schedules (`habitUnits`, `habitNow` in
-`widgets.js`), goal actions tracked as habits (`trackGoal` in `app.js`), the
-weekly review (`weekReview`, `openReview`) and notifications (`notices` in
-`widgets.js`, drawing in `notices.js`, bell and tile in `app.js`, popup).
+0.9.0 shipped (commit `32a02ce`): habit schedules (`habitUnits`, `habitNow`
+in `widgets.js`), goal actions tracked as habits (`trackGoal` in `app.js`),
+the weekly review (`weekReview`, `openReview`) and notifications (`notices`
+in `widgets.js`, drawing in `notices.js`, bell and tile in `app.js`, popup).
 Notifications are computed, never stored; only seen/cleared ids are saved.
-No new permissions. `zip/vega-0.9.0.zip` is built. The user is holding all
-versions since 0.7.4 back for one big release: keep building them, do not
-push to publish.
+No new permissions.
+
+0.10.0 is not yet committed: tasks with dates, priorities, tags and notes
+(`parseTask`, `taskInfo`, `sortTasks` in `widgets.js`; one editor, `openTask`,
+in `app.js`), the task board (`board`), the calendar (`calendar`; feeds are
+parsed by `ics.js`, only expanded events are cached in `hud.cal`), and
+notifications for both. No new manifest permission: feeds use the optional
+`*://*/*` per host, like RSS. `zip/vega-0.10.0.zip` is built.
+
+The user is holding all versions since 0.7.4 back for one big release: keep
+building them, do not push to publish. Right before 1.0 the whole interface
+gets localized (English, Spanish, Ukrainian and three more languages).
 
 Next up, per `docs/WIDGETS.md`'s Planned section / Checklist (unscheduled,
 pick based on what the user asks for next): more outage sources, GitHub
-panel, Calendar (ICS, covers Google Calendar events too), Google Calendar
-and Google Tasks via OAuth, Jira panel, Jira-style tasks, kanban board
-widget, Jira sync, recorded ambient-sound loops, radio/music player,
+panel, Google Calendar
+and Google Tasks via OAuth, Jira panel, more for tasks (repeating, sub-tasks),
+Jira sync, recorded ambient-sound loops, radio/music player,
 wallpaper presets, recent history, quick capture, more integrations
 (GitLab, Linear, Todoist, Notion…).

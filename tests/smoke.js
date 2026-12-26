@@ -2786,3 +2786,94 @@ describe('schedules, weekly review and notifications', () => {
     a = await go('week'); try { assert.ok(q(a, '.rv')); } finally { await a.close(); }
   });
 });
+
+describe('tasks, board and calendar', () => {
+  const Wd = require('../widgets.js'), I = require('../ics.js'), words = require('../lang.js'), T0 = '2026-12-26';       // a Saturday
+  const q = (a, s) => a.w.document.querySelector(s), qa = (a, s) => [...a.w.document.querySelectorAll(s)], act = a => a.w.document.activeElement;
+  const press = (a, key, code = key, more = {}) => act(a).dispatchEvent(new a.w.KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true, ...more }));
+  const quiet = w => { w.fetch = async () => { throw new Error('offline'); }; };
+  const board = (type, tasks, cfg = {}) => { const s = stateLib.defaults(); s.ws = [{ id: 'w', name: 'w', items: [{ id: 't', type, x: 0, y: 0, w: 8, h: 8, cfg }] }]; s.tasks = tasks; return s; };
+  const ics = (...events) => ['BEGIN:VCALENDAR', 'X-WR-CALNAME:Work', ...events.flatMap((e, i) => ['BEGIN:VEVENT', ...(e.includes('UID:') ? [] : ['UID:e' + i]), ...e.split('\n'), 'END:VEVENT']), 'END:VCALENDAR'].join('\r\n');
+  const starts = (text, a, b) => I.occurrences(text, Date.parse(a), Date.parse(b)).events.map(e => new Date(e.start).toISOString().slice(0, 16));
+
+  test('shorthand: priority, tags and dates are read, everything else stays text', () => {
+    const p = t => { const { text, pri, due, tags } = Wd.parseTask(t, T0, words.task); return [text, pri, due, tags.join()]; };
+    assert.deepEqual(p('Write the report !high #work @fri'), ['Write the report', 'high', '2027-01-01', 'work']); assert.deepEqual(p('купити хліб @завтра !важливо #дім'), ['купити хліб', 'high', '2026-12-27', 'дім']);
+    assert.deepEqual(p('mail ann@example.org about C# and #12 @bob !'), ['mail ann@example.org about C# and #12 @bob !', '', '', '']); assert.deepEqual(p('@fri #work'), ['@fri #work', '', '', ''], 'a task needs some text');
+    const day = w => Wd.parseDay(w, T0, words.task); assert.deepEqual(['today', 'sat', 'sunday', '+3', '30.12', '1/2', '2027-02-30', '31.02', 'пн', 'su', 'fridge'].map(day), [T0, '2027-01-02', '2026-12-27', '2026-12-29', '2026-12-30', '2027-02-01', '', '', '2026-12-28', '', '']);
+    assert.deepEqual(Wd.newTask(Wd.parseTask('milk', T0), 'x'), { id: 'x', text: 'milk', done: false }, 'a plain task is stored as it always was');
+  });
+
+  test('order: old tasks keep theirs, due and important ones come first; bad values are ignored', () => {
+    const t = (id, more) => ({ id, text: id, done: false, ...more }), ids = (l, m) => Wd.sortTasks(l, T0, m).map(x => x.id).join('');
+    assert.equal(ids([t('a'), t('b', { done: true }), t('c')]), 'acb'); assert.equal(ids([t('a', { pri: 'low' }), t('b'), t('c', { due: '2027-01-05' }), t('d', { pri: 'high' }), t('e', { due: '2026-12-20' })]), 'edcba'); assert.equal(ids([t('a', { pri: 'low' }), t('b', { pri: 'high' })], 'added'), 'ab');
+    assert.deepEqual(Wd.taskInfo({ id: 1, pri: 'x', due: 'soon', tags: 'no', note: 5 }), { text: '', state: '', pri: '', due: '', note: '', tags: [] });
+    assert.deepEqual(Wd.placeTask([t('a'), t('b'), t('c')], 'c', 'a').map(x => x.id), ['c', 'a', 'b']); assert.deepEqual(Wd.placeTask([t('a'), t('b')], 'a').map(x => x.id), ['b', 'a']); assert.equal(Wd.placeTask([t('a')], 'zz', 'a').length, 1);
+  });
+
+  test('ICS: time zones, daylight saving, whole days, folded and escaped text', () => {
+    assert.deepEqual(starts(ics('DTSTART;TZID=Europe/Kiev:20200106T100000\nRRULE:FREQ=WEEKLY;BYDAY=MO'), '2026-03-22Z', '2026-04-01Z'), ['2026-03-23T08:00', '2026-03-30T07:00']);
+    assert.deepEqual(starts(ics('DTSTART;TZID="Eastern Standard Time":20260701T090000'), '2026-07-01Z', '2026-07-03Z'), ['2026-07-01T13:00']); assert.equal(I.zone('/example.org/20240101/Europe/Berlin'), 'Europe/Berlin'); assert.equal(I.zone('Nowhere/Else'), '');
+    const r = I.occurrences(ics('DTSTART;VALUE=DATE:20261224\nDTEND;VALUE=DATE:20261227\nSUMMARY:Trip\\, long\n er\nDESCRIPTION:a\\nb https://meet.google.com/abc-defg-hij.\nBEGIN:VALARM\nSUMMARY:no\nEND:VALARM'), new Date(2026, 11, 26).getTime(), new Date(2026, 11, 30).getTime()), [e] = r.events;
+    assert.equal(r.name, 'Work'); assert.equal(e.title, 'Trip, longer'); assert.equal(I.occurrences(ics('DTSTART:20261226T100000Z\nLOCATION:https://meet.google.com/abc'), 0, 4e12).events[0].place, '', 'a meeting link is the Join button, not a place'); assert.equal(e.all, true); assert.equal(new Date(e.end).getDate(), 27); assert.match(e.join, /^https:\/\/meet\.google\.com\/abc-defg-hij/); assert.match(e.text, /^a\nb/);
+    assert.equal(I.occurrences(ics('DTSTART:20261226T100000Z\nURL:javascript:alert(1)'), 0, 4e12).events[0].url, ''); assert.deepEqual(I.occurrences('<html>', 0, 4e12).events, []);
+  });
+
+  test('ICS: repeats, exceptions, moved and cancelled instances', () => {
+    const year = ['2026-01-01Z', '2027-01-01Z'], days = (x, ...r) => starts(ics(x), ...(r.length ? r : year)).map(d => d.slice(5, 10)).join(' ');
+    assert.equal(days('DTSTART:20260130T100000Z\nRRULE:FREQ=MONTHLY;BYDAY=-1FR;COUNT=3'), '01-30 02-27 03-27'); assert.equal(days('DTSTART:20260131T100000Z\nRRULE:FREQ=MONTHLY;UNTIL=20260601T000000Z'), '01-31 03-31 05-31');
+    assert.equal(days('DTSTART:20260105T100000Z\nRRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;COUNT=3'), '01-05 01-30 02-27'); assert.equal(days('DTSTART:20240229T100000Z\nRRULE:FREQ=YEARLY', '2025-01-01Z', '2029-01-01Z'), '02-29');
+    assert.equal(days('DTSTART:20260101T100000Z\nRRULE:FREQ=DAILY;INTERVAL=10;COUNT=4\nEXDATE:20260111T100000Z'), '01-01 01-21 01-31'); assert.equal(days('DTSTART:19800101T100000Z\nRRULE:FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=TU,SU', '2026-01-04Z', '2026-01-20Z'), '01-11 01-13');
+    const s = 'UID:s\nDTSTART;TZID=Europe/Kiev:20260601T100000\nRRULE:FREQ=DAILY;COUNT=4', moved = 'UID:s\nRECURRENCE-ID:20260602T070000Z\nDTSTART:20260602T150000Z', off = 'UID:s\nRECURRENCE-ID;TZID=Europe/Kiev:20260603T100000\nDTSTART;TZID=Europe/Kiev:20260603T100000\nSTATUS:CANCELLED';
+    assert.deepEqual(starts(ics(s, moved, off), ...year), ['2026-06-01T07:00', '2026-06-02T15:00', '2026-06-04T07:00']);
+    const t = Date.now(); starts(ics('DTSTART:19700101T100000Z\nRRULE:FREQ=DAILY', 'DTSTART:19700101T100000Z\nRRULE:FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=31', 'DTSTART:20260101T100000Z\nRRULE:FREQ=SECONDLY'), ...year); assert.ok(Date.now() - t < 500, 'old and impossible rules must not hang the page');
+  });
+
+  test('calendar data: feeds, the board’s own dates, days that events cover, reminders', () => {
+    const c = Wd.calendarCfg({ feeds: [{ id: 'a', url: 'webcal://example.org/a.ics' }, { url: 'javascript:1' }, null], days: 99 }); assert.equal(c.feeds.length, 1); assert.equal(c.feeds[0].url, 'https://example.org/a.ics'); assert.equal(c.days, 31);
+    const at = (d, h, m = 0) => new Date(2026, 11, d, h, m).getTime(), url = c.feeds[0].url, ev = (id, a, b, more) => ({ id, title: id, start: a, end: b, all: false, ...more });
+    const cache = { [url]: { t: 1, events: [ev('trip', at(25, 0), at(28, 0), { all: true }), ev('call', at(26, 14), at(26, 15), { join: 'https://meet.google.com/x' })] } }, evs = Wd.calEvents([...c.feeds, ...c.feeds], cache); assert.equal(evs.length, 2);
+    const s = board('calendar', [{ id: 'k', text: 'Pay', done: false, due: T0 }, { id: 'd', text: 'x', done: true, due: T0 }], { feeds: c.feeds }), own = Wd.boardDates(s, new Date(2026, 11, 26));
+    assert.deepEqual(Wd.dayAgenda(T0, evs, own).map(e => e.title), ['trip', 'Pay', 'call']); assert.deepEqual(Wd.dayAgenda('2026-12-28', evs, own), []);
+    const kinds = (h, m) => Wd.notices(s, new Date(2026, 11, 26, h, m), cache).map(n => n.kind).join(); assert.equal(kinds(13, 49), 'task'); assert.equal(kinds(13, 51), 'meet,task'); assert.equal(kinds(14, 6), 'task');
+    s.tasks = Array.from({ length: 6 }, (_, i) => ({ id: 'n' + i, text: 'n' + i, done: false, due: '2026-12-2' + i })); assert.deepEqual(Wd.notices(s, new Date(2026, 11, 26, 9)).map(n => [n.kind, n.n, n.late]), [['tasks', 6, 6]]);
+    assert.equal(Wd.monthGrid(2026, 11)[0], '2026-11-30'); assert.equal(Wd.monthGrid(2026, 1).length, 42);
+  });
+
+  test('tasks tile: shorthand, tag filter, card, delete with undo; unknown fields survive', async () => {
+    const a = await boot(board('tasks', [{ id: 'a', text: 'Old', done: false, future: 7 }, { id: 'b', text: 'Else', done: false, tags: ['work'] }], { tag: 'home' }), quiet), real = Wd.dayKey(new Date());
+    try {
+      const inp = q(a, '.ti'); inp.focus(); inp.value = 'Water plants !high @today'; inp.dispatchEvent(new a.w.Event('input', { bubbles: true })); assert.equal(q(a, '.tk-h').textContent, 'high priority · today'); press(a, 'Enter');
+      const t = a.saved().tasks[2]; assert.deepEqual({ ...t, id: 0 }, { id: 0, text: 'Water plants', done: false, pri: 'high', due: real, tags: ['home'] }); assert.equal(qa(a, '.tl li').length, 1);
+      press(a, 'ArrowDown'); press(a, 'e', 'KeyE'); q(a, '.mbox .fi').value = 'Water all plants'; qa(a, '.mbox .seg3 button').find(b => b.textContent === 'Doing').click(); qa(a, '.mbox .chip').find(b => b.textContent === S.tk.quick.none).click(); q(a, '.mbox .btn.main').click();
+      const u = a.saved().tasks[2]; assert.equal(u.text, 'Water all plants'); assert.equal(u.doing, true); assert.equal('due' in u, false); assert.equal(act(a).className, 'cb');
+      press(a, 'x', 'KeyX'); assert.equal(a.saved().tasks.length, 2); a.key('Escape', { key: 'Escape' }); a.key('KeyZ'); assert.deepEqual(a.saved().tasks.map(x => x.text), ['Old', 'Else', 'Water all plants']); assert.equal(a.saved().tasks[0].future, 7);
+    } finally { await a.close(); }
+  });
+
+  test('board: arrows walk, Shift moves and reorders, Space goes on, Delete can be undone', async () => {
+    const a = await boot(board('board', ['a', 'b', 'c'].map(id => ({ id, text: id, done: false }))), quiet), real = Wd.dayKey(new Date());
+    const cols = () => qa(a, '.bd-l').map(l => [...l.querySelectorAll('.bd-k')].map(k => k.dataset.id).join(''));
+    try {
+      a.key('Enter'); assert.equal(act(a).dataset.id, 'a'); press(a, 'ArrowDown', 'ArrowDown', { shiftKey: true }); assert.deepEqual(cols(), ['bac', '', '']); press(a, 'ArrowDown', 'ArrowDown', { shiftKey: true }); assert.deepEqual(cols(), ['bca', '', '']);
+      press(a, 'L', 'KeyL', { shiftKey: true }); assert.deepEqual(cols(), ['bc', 'a', '']); assert.equal(act(a).dataset.id, 'a'); press(a, ' ', 'Space'); assert.deepEqual(cols(), ['bc', '', 'a']);
+      const t = a.saved().tasks.find(x => x.id === 'a'); assert.equal(t.done, true); assert.equal('doing' in t, false); assert.equal(t.at, real);
+      press(a, 'ArrowLeft'); assert.equal(act(a).dataset.id, 'b'); press(a, 'Delete'); assert.deepEqual(cols(), ['c', '', 'a']); assert.equal(act(a).dataset.id, 'c'); a.key('Escape', { key: 'Escape' }); a.key('KeyZ'); assert.deepEqual(cols(), ['bc', '', 'a']);
+      const inp = qa(a, '.bd .ti')[1]; inp.focus(); inp.value = 'now #x'; press(a, 'Enter'); assert.equal(a.saved().tasks.find(x => x.text === 'now').doing, true);
+    } finally { await a.close(); }
+  });
+
+  test('calendar tile: works without a feed, reads one, survives a broken one, keeps the keyboard', async () => {
+    const real = Wd.dayKey(new Date()), stamp = Wd.addDays(real, 1).replace(/-/g, ''), good = 'https://a.example/x.ics', s = board('calendar', [{ id: 'k', text: 'Pay rent', done: false, due: real }], { feeds: [{ id: '1', name: 'Work', url: good, color: 'blue' }, { id: '2', name: 'Broken', url: 'https://b.example/x.ics', color: 'red' }] });
+    const a = await boot(s, w => { w.fetch = async u => u === good ? { ok: true, text: async () => ics(`DTSTART:${stamp}T100000\nDTEND:${stamp}T110000\nSUMMARY:Standup\nLOCATION:Room <b>1</b>`) } : { ok: true, text: async () => '<html>sign in</html>' }; });
+    try {
+      await new Promise(r => setTimeout(r, 60));
+      assert.match(q(a, '.ca-l').textContent, /Pay rent[^]*Standup/); assert.match(q(a, '.ca-b').textContent, /Could not refresh Broken/); assert.equal(Object.keys(JSON.parse(a.w.localStorage.getItem('hud.cal'))).join(), good);
+      a.key('Enter'); assert.equal(act(a).dataset.d, real); press(a, 'ArrowRight'); assert.equal(act(a).dataset.d, Wd.addDays(real, 1)); assert.equal(/Pay rent/.test(q(a, '.ca-l').textContent), false);
+      press(a, 'Enter'); assert.match(act(a).textContent, /Standup/); act(a).click(); assert.match(q(a, '.mbox').textContent, /Room <b>1<\/b>/); a.key('Escape', { key: 'Escape' }); assert.match(act(a).textContent, /Standup/);
+      press(a, 't', 'KeyT'); qa(a, '.ca-e').find(b => /Pay rent/.test(b.textContent)).click(); assert.equal(q(a, '.mbox .fi').value, 'Pay rent'); assert.equal(/undefined|null|NaN/.test(q(a, '.ca').textContent), false);
+    } finally { await a.close(); }
+  });
+
+  test('styles: notes keep their own padding, the notification list has its own class', () => { const css = read('style.css'); assert.equal((css.match(/(^|\n|\} )\.nt \{/g) || []).length, 1); assert.equal(/'nt'/.test(read('notices.js')), false); });
+});

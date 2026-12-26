@@ -953,6 +953,98 @@ function habitWeeks(today, weeks) {
   return Array.from({ length: weeks }, (_, w) => Array.from({ length: 7 }, (__, i) => { const k = addDays(first, w * 7 + i); return k > today ? null : k; }));
 }
 
+/* ───────────── tasks: one shared list, seen as a checklist or as a board ─────────────
+   { id, text, done } since the first version; everything else is optional: doing, pri 'high' | 'low', due 'YYYY-MM-DD',
+   tags, note, at (the day it was finished). `done` alone decides whether a task is finished. */
+const TASK_STATES = ['', 'doing', 'done'];
+const taskTag = v => (/^#?([\p{L}\p{N}_-]{1,30})$/u.exec(String(v == null ? '' : v).trim()) || [])[1] || '';
+function taskInfo(t) {
+  return { text: typeof t.text === 'string' ? t.text : '', state: t.done ? 'done' : t.doing ? 'doing' : '', pri: pick(t.pri, ['high', 'low'], ''), due: parseLocal(t.due, '') ? t.due : '', note: typeof t.note === 'string' ? t.note : '',
+    tags: (Array.isArray(t.tags) ? t.tags : []).map(taskTag).filter(Boolean).slice(0, 8) };
+}
+const isTask = t => isObj(t) && typeof t.id === 'string';
+// The patch that moves a task to a state, for Object.assign.
+const taskMove = (state, today) => ({ done: state === 'done', doing: state === 'doing' || undefined, at: state === 'done' ? today : undefined });
+const SHORT_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+// "@fri", "@tomorrow", "@+3", "@30.12", "@2027-01-15" -> a day, or '' when it is none of those.
+function parseDay(word, today, more = {}) {
+  const w = word.toLowerCase(), any = (k, l) => l.includes(w) || (more[k] || []).includes(w), plusDays = /^\+(\d{1,3})d?$/.exec(w);
+  if (any('today', ['today', 'tod'])) return today;
+  if (any('tomorrow', ['tomorrow', 'tom', 'tmr'])) return addDays(today, 1);
+  if (any('week', ['week', 'nextweek'])) return addDays(today, 7);
+  if (plusDays) return addDays(today, +plusDays[1]);
+  const wd = SHORT_DAYS.findIndex((d, i) => (w.length >= 3 && WEEKDAY_STEMS[i][0].startsWith(w)) || ((more.days || [])[i] || []).includes(w));
+  if (wd >= 0) return addDays(today, (wd - weekdayOf(today) + 6) % 7 + 1);   // the next one, never today
+  if (/^\d{4}-\d\d-\d\d$/.test(w)) return parseLocal(w, '') ? w : '';
+  const m = /^(\d{1,2})[./](\d{1,2})(?:[./](\d{4}))?$/.exec(w); if (!m) return '';
+  const key = y => { const k = `${y}-${pad(m[2])}-${pad(m[1])}`; return parseLocal(k, '') ? k : ''; }, y = +today.slice(0, 4);
+  return m[3] ? key(m[3]) : key(y) >= today ? key(y) : key(y + 1);
+}
+// "Write the report !high #work @fri" -> { text, pri, tags, due }. Anything not understood stays in the text.
+function parseTask(raw, today, more = {}) {
+  const out = { text: '', pri: '', due: '', tags: [] }, rest = [];
+  for (const w of String(raw).trim().split(/\s+/)) {
+    const p = /^!(.+)$/.exec(w), v = p && p[1].toLowerCase(), day = /^@.+$/.test(w) ? parseDay(w.slice(1), today, more) : '', tag = /^#(?=.*\p{L})/u.test(w) ? taskTag(w) : '';
+    if (p && (['high', 'h', '1', '!'].includes(v) || (more.high || []).includes(v))) out.pri = 'high';
+    else if (p && (['low', 'l', '3'].includes(v) || (more.low || []).includes(v))) out.pri = 'low';
+    else if (day) out.due = day; else if (tag) { if (!out.tags.includes(tag)) out.tags.push(tag); } else rest.push(w);
+  }
+  out.text = rest.join(' ');
+  return out.text ? out : { text: String(raw).trim(), pri: '', due: '', tags: [] };
+}
+// A parsed task -> what is stored: empty fields are left out, so a plain task stays { id, text, done }.
+const newTask = (p, id) => ({ id, text: p.text, done: false, ...(p.pri ? { pri: p.pri } : {}), ...(p.due ? { due: p.due } : {}), ...(p.tags.length ? { tags: p.tags } : {}) });
+const TASK_SORTS = ['smart', 'added'];
+const tasksCfg = c => { c = isObj(c) ? c : {}; return { name: str(c.name, 40), tag: taskTag(c.tag), sort: pick(c.sort, TASK_SORTS, 'smart') }; };
+const tagged = (tasks, tag) => tasks.filter(t => isTask(t) && (!tag || taskInfo(t).tags.some(x => x.toLowerCase() === tag.toLowerCase())));
+// Open before done. Smart: due and overdue, then important, then the rest by date, then the unimportant; ties keep their order.
+function sortTasks(tasks, today, sort) {
+  const rank = t => { const i = taskInfo(t); return i.due && i.due <= today ? 0 : i.pri === 'high' ? 1 : i.pri === 'low' ? 3 : 2; }, day = t => taskInfo(t).due || '9';
+  const open = tasks.filter(t => !t.done), done = tasks.filter(t => t.done);
+  if (sort !== 'added') open.sort((a, b) => rank(a) - rank(b) || (day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : 0));
+  return [...open, ...done];
+}
+// Move a task next to another one in the shared list (before `ref`, or to the end), so every column keeps its own order.
+function placeTask(tasks, id, ref) {
+  const t = tasks.find(x => x.id === id), rest = tasks.filter(x => x.id !== id), i = rest.findIndex(x => x.id === ref);
+  if (!t) return tasks;
+  rest.splice(i < 0 ? rest.length : i, 0, t);
+  return rest;
+}
+
+/* ───────────── calendar: events from calendar feeds next to the board's own dates ───────────── */
+const CAL_FEEDS_MAX = 10;
+const calUrl = u => { u = str(u, 1000).replace(/^webcals?:\/\//i, 'https://'); return /^https?:\/\//i.test(u) ? u : ''; };
+function calendarCfg(c) {
+  c = isObj(c) ? c : {};
+  const feeds = (Array.isArray(c.feeds) ? c.feeds : []).filter(isObj).map((f, i) => ({ id: str(f.id, 40) || 'c' + i, name: str(f.name, 60), url: calUrl(f.url), color: pick(f.color, HUES, HUES[(6 + i * 3) % 8]) })).filter(f => f.url).slice(0, CAL_FEEDS_MAX);
+  return { name: str(c.name, 40), feeds, days: int(c.days, 7, 1, 31), mine: c.mine !== false, month: c.month !== false };
+}
+// Cached events (hud.cal: { [url]: { t, events } }) of the given feeds; the same event in two calendars is shown once.
+function calEvents(feeds, cache) {
+  const seen = new Set(), out = [];
+  for (const f of feeds) for (const e of isObj(cache) && isObj(cache[f.url]) && Array.isArray(cache[f.url].events) ? cache[f.url].events : []) {
+    if (!isObj(e) || !Number.isFinite(e.start) || seen.has(e.id)) continue;
+    seen.add(e.id); out.push({ ...e, hue: f.color, feed: f.name });
+  }
+  return out.sort((a, b) => a.start - b.start || (b.all ? 1 : 0) - (a.all ? 1 : 0));
+}
+// The board's own dates: open tasks, unfinished goal cells, countdowns. As { kind, day, title, hue, ... }.
+function boardDates(state, now) {
+  const b = collect(state), out = [];
+  for (const t of isObj(state) && Array.isArray(state.tasks) ? state.tasks.filter(isTask) : []) { const i = taskInfo(t); if (i.due && !t.done) out.push({ kind: 'task', id: 'task:' + t.id, ref: t.id, day: i.due, title: i.text, hue: i.pri === 'high' ? 'red' : 'accent' }); }
+  for (const g of b.goals) for (const k of GOAL_ORDER) { const c = goalCell(g.cells, k); if (c.d && c.s !== 'done' && c.t.trim()) out.push({ kind: 'goal', id: `goal:${g.tile}:${k}`, tile: g.tile, key: k, day: c.d, title: c.t.trim(), hue: k === 'g' ? 'hot' : goalHue(g.cells, goalArea(k)) }); }
+  for (const { tile, e } of b.events) { const c = countdown(e, now); if (c) out.push({ kind: 'event', id: `event:${tile}:${e.id}`, tile, day: dayKey(c.target), time: e.time || '', title: e.name, hue: 'accent' }); }
+  return out;
+}
+// Everything on one day: whole-day things first, then by the clock. An event over several days is on each of them.
+function dayAgenda(day, events, own) {
+  const a = parseLocal(day, '').getTime(), b = parseLocal(addDays(day, 1), '').getTime();
+  const ev = events.filter(e => e.start < b && (e.end > a || (e.end === e.start && e.start >= a)));
+  return [...ev.filter(e => e.all), ...own.filter(o => o.day === day), ...ev.filter(e => !e.all)];
+}
+const monthGrid = (year, month) => { const first = dayNo(`${year}-${pad(month + 1)}-01`), from = first - weekdayNo(first); return Array.from({ length: 42 }, (_, i) => noDay(from + i)); };
+
 /* ───────────── everything on the board that has a day to it: goals, habits, countdowns ───────────── */
 // All habits and goal maps of a saved state, whichever workspace they are on. A copied tile keeps its habit ids, so here
 // a habit is known by tile and id together.
@@ -1011,13 +1103,13 @@ function weekReview(board, monday, today) {
 /* ───────────── notifications: worked out from the board every time, never stored ─────────────
    Doing the thing makes its notification go away by itself, everywhere. Only what the user has seen or cleared is kept,
    by an id that names the thing and its day, so every tab and the toolbar popup agree without talking to each other. */
-const NOTIFY_KINDS = ['habits', 'goals', 'week', 'wins', 'events'];
+const NOTIFY_KINDS = ['calendar', 'tasks', 'habits', 'goals', 'events', 'week', 'wins'];
 function notifyCfg(c) {
   c = isObj(c) ? c : {};
   return { ...Object.fromEntries([...NOTIFY_KINDS, 'badge'].map(k => [k, c[k] !== false])), hour: int(c.hour, 18, 0, 23) };
 }
 const MILESTONES = { day: [7, 14, 30, 50, 100, 200, 365], week: [4, 8, 12, 26, 52] };
-function notices(state, now) {
+function notices(state, now, cache) {
   const cfg = notifyCfg(isObj(state) && isObj(state.settings) ? state.settings.notify : null), board = collect(state), { habits, log } = board, today = dayKey(now), wd = weekdayOf(today);
   const evening = now.getHours() >= cfg.hour, out = [], open = [];
   const add = (kind, weight, key, hue, facts) => out.push({ id: kind + ':' + key, kind, weight, hue, ...facts });
@@ -1032,6 +1124,17 @@ function notices(state, now) {
       if (m && st.streak - m < (x.per ? 1 : 3)) add('win', 40, `${x.id}:${m}:${habitRuns(log, x, today).find(r => r.live).from}`, x.color, { x, n: m, unit, tile: x.tile, own: x.own });
     }
   }
+  if (cfg.tasks) {
+    const due = (isObj(state) && Array.isArray(state.tasks) ? state.tasks : []).filter(t => isTask(t) && !t.done).map(t => ({ t, i: taskInfo(t) })).filter(x => x.i.due && x.i.due <= today).sort((a, b) => a.i.due < b.i.due ? -1 : 1);
+    // a handful one by one, a pile as one line
+    if (due.length > 4) add('tasks', 75, today, 'accent', { n: due.length, late: due.filter(x => x.i.due < today).length, names: due.slice(0, 3).map(x => x.i.text) });
+    else for (const { t, i } of due) add('task', i.due < today ? 74 : 76, `${t.id}:${i.due}:${i.due < today ? 'late' : 'today'}`, i.pri === 'high' ? 'red' : 'accent', { text: i.text, days: dueDays(i.due, now), ref: t.id });
+  }
+  if (cfg.calendar && cache) for (const it of (Array.isArray(state.ws) ? state.ws : []).flatMap(w => isObj(w) && Array.isArray(w.items) ? w.items : []).filter(i => isObj(i) && i.type === 'calendar'))
+    for (const e of calEvents(calendarCfg(it.cfg).feeds, cache)) {
+      const mins = Math.ceil((e.start - now.getTime()) / 6e4);
+      if (!e.all && mins <= 10 && mins > -5 && !out.some(n => n.id === 'meet:' + e.id)) add('meet', 95, e.id, e.hue, { text: e.title, mins, start: e.start, place: e.place, join: e.join, tile: it.id });
+    }
   if (open.length) add('open', 60, today, open.length === 1 ? open[0].color : 'accent', { names: open.map(x => x.name), tile: open[0].tile, own: open[0].own, one: open.length === 1, target: open[0].target });
   if (cfg.goals) for (const g of board.goals) for (const k of GOAL_ORDER) {
     const c = goalCell(g.cells, k), n = c.d && c.t.trim() && c.s !== 'done' ? dueDays(c.d, now) : null;
@@ -1076,6 +1179,7 @@ const out = {
   RSS_FEEDS_MAX, parseFeed, feedTitle, mergeFeedItems, rssCfg,
   HUES, GOAL_VIEWS, GOAL_STATES, GOAL_ORDER, goalKeyAt, goalPos, goalArea, goalKind, goalCells, goalCell, goalHue, goalSet, goalProgress, dueDays, matchIdeas, goalsCfg,
   HABITS_MAX, dayKey, addDays, habitsData, habitCount, habitLevel, habitBump, habitStats, habitWeeks, habitRuns, HABIT_RANGES, habitReport, habitAdvice, rateOf,
+  TASK_STATES, TASK_SORTS, taskTag, taskInfo, taskMove, parseDay, parseTask, newTask, tasksCfg, tagged, sortTasks, placeTask, CAL_FEEDS_MAX, calUrl, calendarCfg, calEvents, boardDates, dayAgenda, monthGrid,
   habitWhen, habitUnit, habitUnits, habitNow, habitDue, dayNo, mondayOf, collect, goalHabits, guessWhen, reviewWeek, weekReview, NOTIFY_KINDS, notifyCfg, notices, inboxMark,
 };
 (g.VEGA = g.VEGA || {}).w = out;

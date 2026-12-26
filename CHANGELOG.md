@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.10.0
+
+### Added
+- **Calendar.** A month and what is coming, with the next event and its *Join* button on top. It shows your own dates right away (tasks, the goal map, countdowns), and events from any calendar with an ICS address: Google Calendar (its secret iCal address), Outlook, Apple, Proton. Repeating events, exceptions and time zones are worked out on your device. Up to ten calendars, each in its colour.
+- **Tasks: dates, priorities, tags and notes.** Type them right in the line: `Write the report !high #work @fri`. A hint shows what was understood. Click a task (or `E`) for everything else. Late and important tasks come first; a tile can show one tag only.
+- **Task board.** The same tasks in three columns: to do, doing, done. Drag the cards, or use the keyboard: arrows walk, `Shift` + arrows move a card, `Space` sends it to the next column.
+- **Notifications** for tasks that are due or late, and for calendar events ten minutes before they start, with a *Join* link.
+- **Toolbar popup:** add a task from any page, with the same shorthand.
+- Deleting a task can be undone (`Z`).
+
+### Fixed
+- The notes text sat too close to the edge of its tile in 0.9.0.
+
+### Permissions
+No new entry in the manifest. A calendar's site is asked for when you add that calendar, through the optional permission the RSS reader already uses.
+
+Existing tasks are kept as they are; everything new about a task is optional.
+
 ## 0.9.0
 
 ### Added

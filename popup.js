@@ -47,12 +47,12 @@
   const visit = to => go('vega:go', '?go=' + encodeURIComponent(to), to);
   function draw() {
     const s = read(); if (!s) return;
-    const now = new Date(), list = W.notices(s, now), row = N.rowOf(board), held = document.activeElement && document.activeElement.dataset.id;
+    const now = new Date(), list = W.notices(s, now, N.events()), row = N.rowOf(board), held = document.activeElement && document.activeElement.dataset.id;
     const head = (a, b) => { const e = document.createElement('h2'); e.append(a, ' ', b || ''); return e; }, note = t => { const p = document.createElement('p'); p.className = 'nt-0'; p.textContent = t; return p; };
     const habits = N.habits(s, now, x => change((st, day) => N.bump(st, x.tile, x.own, day)));
     const all = W.collect(s).habits.length, parts = [];
     if (all) parts.push(head(S.nt.today, habits.children.length ? `${habits.querySelectorAll('.on').length}/${habits.children.length}` : ''), habits.children.length ? habits : note(S.nt.free));
-    if (list.length) parts.push(head(S.nt.title), N.list(list, { open: n => visit(N.target(n)), mark: n => change((st, day) => N.bump(st, n.tile, n.own, day)), dismiss: n => change((st, day) => { st.inbox = W.inboxMark(st.inbox, 'gone', [n.id], day); }) }));
+    if (list.length) parts.push(head(S.nt.title), N.list(list, { open: n => visit(N.target(n)), mark: n => change((st, day) => N.mark(st, n, day)), dismiss: n => change((st, day) => { st.inbox = W.inboxMark(st.inbox, 'gone', [n.id], day); }) }));
     else if (all) parts.push(head(S.nt.title), note(S.nt.none));
     board.replaceChildren(...parts); board.hidden = !parts.length;
     el('review').hidden = !all;
@@ -61,6 +61,16 @@
     N.badge(api, W.notifyCfg(s.settings && s.settings.notify).badge ? list.filter(n => n.fresh).length : 0);
     return list;
   }
+  // a task from anywhere, with the same shorthand as on the board
+  const add = el('add'), words = globalThis.VEGA.words.task;
+  add.placeholder = S.tk.popup; add.setAttribute('aria-label', S.taskNew); add.hidden = !read();
+  add.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.isComposing || !add.value.trim()) return;
+    const p = W.parseTask(add.value, W.dayKey(new Date()), words);
+    change(st => { st.tasks = [...(Array.isArray(st.tasks) ? st.tasks : []), W.newTask(p, Math.random().toString(36).slice(2, 9))]; });
+    add.value = ''; add.placeholder = S.tk.added(p.text);
+  });
+  if (!add.hidden) add.focus();
   el('review').textContent = S.rv.short;
   el('review').addEventListener('click', () => visit('week'));
   const first = draw();

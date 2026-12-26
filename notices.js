@@ -11,7 +11,7 @@ const ICONS = {
   day: 'M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2v3M10.5 2v3', bars: 'M3 13.5v-4M8 13.5v-10M13 13.5V7',
   star: 'M8 2l1.8 3.9 4.2.5-3.1 2.9.8 4.2L8 11.4l-3.7 2.1.8-4.2L2 6.4l4.2-.5z', gear: 'M2.5 5h6M12 5h1.5M2.5 11H4M7.5 11h6M10.3 3.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6zM5.7 9.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z',
 };
-const KIND_ICON = { must: 'flame', risk: 'flame', open: 'check', late: 'flag', today: 'flag', soon: 'flag', event: 'day', week: 'bars', win: 'star' };
+const KIND_ICON = { meet: 'day', task: 'check', tasks: 'check', must: 'flame', risk: 'flame', open: 'check', late: 'flag', today: 'flag', soon: 'flag', event: 'day', week: 'bars', win: 'star' };
 function icon(name) {
   const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
   s.setAttribute('viewBox', '0 0 16 16'); s.setAttribute('class', 'ic'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', ICONS[name]);
@@ -21,19 +21,20 @@ function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.
 
 const words = n => L.text[n.kind]({ ...n, name: n.x && n.x.name });
 // Where "open" leads, as text: it also travels in a message or an address when the popup asks a tab to go there.
-const target = n => n.kind === 'week' ? 'week:' + n.monday : `tile:${n.tile}:${n.own || n.key || ''}`;
-const canMark = n => ['must', 'risk'].includes(n.kind) || (n.kind === 'open' && n.one);
+const target = n => n.kind === 'task' ? 'task:' + n.ref : n.kind === 'tasks' ? 'tasks' : n.kind === 'week' ? 'week:' + n.monday : `tile:${n.tile}:${n.own || n.key || ''}`;
+const canMark = n => ['must', 'risk', 'task'].includes(n.kind) || (n.kind === 'open' && n.one);
 
 // on: { open(n), mark(n), dismiss(n) }
 function list(items, on) {
-  const ul = el('ul', 'nt');
+  const ul = el('ul', 'nt-l');
   ul.append(...items.map(n => {
     const li = el('li', 'nt-i' + (n.fresh ? ' fresh' : '')), [title, text] = words(n), main = el('button', 'nt-b'), txt = el('span', 'nt-x');
     li.dataset.id = n.id; li.style.setProperty('--c', `var(--${n.hue})`);
     txt.append(el('b', '', title), el('span', '', text)); main.append(icon(KIND_ICON[n.kind]), txt);
     main.addEventListener('click', () => on.open(n));
     li.append(main);
-    if (canMark(n)) { const more = (n.x ? n.x.target : n.target) > 1, b = el('button', 'nt-d', more ? '+1' : L.mark); b.title = L.markHint; b.setAttribute('aria-label', `${L.mark}: ${n.x ? n.x.name : n.names[0]}`); b.addEventListener('click', () => on.mark(n)); li.append(b); }
+    if (canMark(n)) { const more = (n.x ? n.x.target : n.target) > 1, b = el('button', 'nt-d', more ? '+1' : L.mark); b.title = L.markHint; b.setAttribute('aria-label', `${L.mark}: ${n.x ? n.x.name : n.names ? n.names[0] : n.text}`); b.addEventListener('click', () => on.mark(n)); li.append(b); }
+    if (n.join && /^https:\/\//i.test(n.join)) { const a = el('a', 'nt-d', S.ca.join); a.href = n.join; a.target = '_blank'; a.rel = 'noopener noreferrer'; li.append(a); }
     const x = el('button', 'nt-c', '×'); x.title = L.clearHint; x.setAttribute('aria-label', `${L.clear}: ${title}`); x.addEventListener('click', () => on.dismiss(n)); li.append(x);
     return li;
   }));
@@ -73,6 +74,15 @@ function bump(state, tile, own, today) {
   state.data[tile] = { ...state.data[tile], log: W.habitBump(d.log, own, today, x.target) };
   return true;
 }
+// "Done" on a notification: a habit gets its check, a task is finished.
+function mark(state, n, today) {
+  if (n.kind !== 'task') return bump(state, n.tile, n.own, today);
+  const t = (Array.isArray(state.tasks) ? state.tasks : []).find(x => x && x.id === n.ref);
+  if (t) Object.assign(t, W.taskMove('done', today));
+  return !!t;
+}
+// Events other pages have fetched from the user's calendars; read only.
+const events = () => { try { return JSON.parse(localStorage.getItem('hud.cal')) || {}; } catch { return {}; } };
 // The number on the toolbar button. It is set by whatever VEGA page is open, so it costs no permission and no background script.
 let shown = null;
 function badge(api, n) {
@@ -85,5 +95,5 @@ function badge(api, n) {
     if (text && css('--hot').startsWith('#')) { quiet(a.setBadgeBackgroundColor({ color: css('--hot') })); if (a.setBadgeTextColor && css('--on-hot').startsWith('#')) quiet(a.setBadgeTextColor({ color: css('--on-hot') })); }
   } catch { /* the badge is a nicety */ }
 }
-g.VEGA.notices = { icon, words, target, list, rowOf, focusRow, habits, bump, badge };
+g.VEGA.notices = { icon, words, target, list, rowOf, focusRow, habits, bump, mark, events, badge };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
