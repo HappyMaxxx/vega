@@ -41,6 +41,14 @@ const S = {
   wsEmptyTitle: 'Nothing here yet',
   wsEmptyHint: 'Add a module, or press A',
 
+  // first run and ready-made boards
+  wl: {
+    title: 'Welcome to VEGA', text: 'Pick one or more boards to start with. Everything on them can be moved, resized or removed later.', addTitle: 'Ready-made boards', addText: 'Each one becomes a new workspace. Your own boards stay as they are.', menu: 'Ready-made boards…',
+    go: (n) => n > 1 ? `Add ${n} boards` : 'Add board', demo: 'Look at the demo boards', done: 'Ready. Press ? for every shortcut.', foot: 'Set your city for the weather in Settings (,). Everything stays in this browser.',
+    boards: { work: ['Work', 'Calendar, tasks, a task board and notes'], code: ['Code', 'GitHub, tasks, focus timer and developer links'], study: ['Study', 'Focus timer, habits, tasks and calm sounds'], life: ['Life', 'Goals, habits, weather and calendar'], calm: ['Calm', 'Just the time and a few links'] },
+  },
+  linkGroups: { code: 'code', docs: 'docs', learn: 'learn', tools: 'tools', design: 'design', mail: 'mail', files: 'files', social: 'social', games: 'games', reading: 'reading' },
+
   // modes
   modeResize: 'resize: h j k l, Esc', modeEdit: 'edit', modeInside: 'inside: Esc to leave',
 
@@ -448,7 +456,7 @@ const S = {
   // notifications
   nt: {
     title: 'Notifications', today: 'Today', bell: (n) => n ? `Notifications, ${n} new (N)` : 'Notifications (N)', none: 'All clear. Nothing needs you right now.', free: 'Nothing planned for today.',
-    mark: 'Done', markHint: 'Mark it done (D)', clear: 'Clear', clearHint: 'Clear (X)', clearAll: 'Clear all', cleared: 'Notifications cleared', settings: 'Notification settings', marked: (n) => `Done: ${n}`, start: 'Habits, goal dates and countdowns show up here when they need you.',
+    mark: 'Done', markHint: 'Mark it done (D)', clear: 'Clear', clearHint: 'Clear (X)', clearAll: 'Clear all', cleared: 'Notifications cleared', settings: 'Notification settings', marked: (n) => `Done: ${n}`, start: 'Tasks, events, habits and goal dates show up here when they need you.',
     text: {
       must: (f) => [f.name, `${f.got} of ${f.plan} this week. ${f.need === 1 ? 'Today is the last chance' : `${f.need} to go, ${f.left} days left`}, so today counts.`],
       risk: (f) => [`Keep the streak: ${f.name}`, `${f.n} ${f.unit}s in a row, and today is still open.`],

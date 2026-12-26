@@ -335,6 +335,7 @@ Clipboard shelf, an action on the goal map tracked as a habit, system stats (not
 - [x] Notifications: bell, tile and toolbar popup; weekly review; habit schedules; goal actions as habits (0.9.0)
 - [x] Calendar (ICS, Google Calendar through its secret address), tasks with dates, priorities, tags and notes, task board (0.10.0)
 - [x] GitHub: reviews, own pull requests with their state, issues, notifications (0.11.0)
+- [x] Welcome screen and ready-made boards (`STARTERS` in `widgets.js`) (0.12.0)
 - [x] Habits: statistics page with charts and advice (0.8.1)
 - [x] Habits (commit-graph history, streaks, several times a day)
 

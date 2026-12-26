@@ -2921,3 +2921,42 @@ describe('GitHub', () => {
     }
   });
 });
+
+describe('first run', () => {
+  const Wd = require('../widgets.js'), Gr = require('../grid.js'), q = (a, s) => a.w.document.querySelector(s), qa = (a, s) => [...a.w.document.querySelectorAll(s)];
+  test('ready-made boards: known tiles, allowed sizes, inside the grid, nothing overlaps', () => {
+    for (const [id, tiles] of Object.entries(Wd.STARTERS)) {
+      assert.ok(S.wl.boards[id], id);
+      tiles.forEach(([type, x, y, w, h], i) => {
+        const m = Gr.META[type]; assert.ok(m, type); assert.ok(w >= m.min[0] && h >= m.min[1] && w <= m.max[0] && h <= m.max[1], `${id}: ${type} size`); assert.ok(x + w <= 12 && y + h <= 8, `${id}: ${type} place`);
+        for (const [t2, x2, y2, w2, h2] of tiles.slice(i + 1)) assert.ok(x + w <= x2 || x2 + w2 <= x || y + h <= y2 || y2 + h2 <= y, `${id}: ${type} over ${t2}`);
+      });
+    }
+  });
+  test('the first run offers boards; the chosen ones replace the demo and it is not asked again', async () => {
+    const a = await boot(null);
+    try {
+      assert.equal(a.w.document.activeElement.className, 'wl-c'); assert.equal(q(a, '.mf .main').disabled, true); const cards = qa(a, '.wl-c'); cards[0].click(); cards[4].click(); cards[1].click(); cards[1].click(); q(a, '.sw[data-theme=nord]').click(); q(a, '.mf .main').click();
+      const s = a.saved(); assert.deepEqual(s.ws.map(w => w.name), ['work', 'calm']); assert.equal('fresh' in s, false); assert.equal(s.settings.theme, 'nord'); assert.equal(q(a, '.layer'), null); assert.equal(qa(a, '.tile').length, Wd.STARTERS.work.length); assert.ok(s.ws[1].items[1].cfg.groups[0].links.length);
+      const b = await boot(s); try { assert.equal(q(b, '.layer'), null); } finally { await b.close(); }
+    } finally { await a.close(); }
+  });
+  test('closing it keeps the demo; someone with data never sees it; later boards are added', async () => {
+    const a = await boot(null); try { a.key('Escape', { key: 'Escape' }); assert.equal(q(a, '.layer'), null); const s = a.saved(); assert.equal(s.ws.length, 3); assert.equal('fresh' in s, false); } finally { await a.close(); }
+    const b = await boot(fixture()); try {
+      assert.equal(q(b, '.layer'), null); const n = b.saved().ws.length; b.key('Digit4'); qa(b, '.wse .btn').find(x => x.textContent === S.wl.menu).click(); qa(b, '.wl-c')[3].click(); q(b, '.mf .main').click(); const s = b.saved(); assert.equal(s.ws.length, n + 1); assert.equal(s.active, n); assert.deepEqual(s.tasks, fixture().tasks);
+    } finally { await b.close(); }
+  });
+
+  test('every dialog shows real controls: settings, and Configure of each widget', async () => {
+    const st = stateLib.defaults(), types = Object.keys(Gr.META); st.ws = [{ id: 'w', name: 'w', items: types.map((type, i) => ({ id: 't-' + type, type, x: 0, y: i * 8, w: Gr.META[type].def[0], h: Gr.META[type].def[1], cfg: {} })) }];
+    const a = await boot(st, w => { w.fetch = async () => { throw new Error('offline'); }; }), bad = /\[object|undefined|NaN/; let seen = 0;
+    try {
+      assert.equal(qa(a, '.tile').length, types.length); a.key('Comma'); assert.equal(bad.test(q(a, '.mbox').textContent), false); for (const k of Wd.NOTIFY_KINDS) assert.ok(q(a, '.mbox').textContent.includes(S.notifyKinds[k]), k); a.key('Escape', { key: 'Escape' });
+      for (const t of types) { q(a, `.tile[data-type=${t}] .tmn`).click(); const c = qa(a, '.mi').find(b => /Configure/.test(b.textContent)); if (c) { c.click(); const m = q(a, '.mbox'); assert.ok(m, t); assert.equal(bad.test(m.textContent), false, t); seen++; } a.key('Escape', { key: 'Escape' }); }
+      assert.ok(seen >= 15);
+    } finally { await a.close(); }
+  });
+  test('Enter on the number pad goes into a tile too', async () => { const a = await boot(board1()); try { a.key('NumpadEnter', { key: 'Enter' }); assert.equal(a.w.document.activeElement.className, 'ti'); } finally { await a.close(); } });
+  const board1 = () => { const s = stateLib.defaults(); s.ws = [{ id: 'w', name: 'w', items: [{ id: 't', type: 'tasks', x: 0, y: 0, w: 4, h: 5, cfg: {} }] }]; return s; };
+});

@@ -31,7 +31,7 @@ function h(tag, attrs, ...kids) {
     else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
     else e.setAttribute(k, v === true ? '' : v);
   }
-  for (const k of kids.flat()) {
+  for (const k of kids.flat(Infinity)) {
     if (k == null || k === false) continue;
     e.append(k instanceof Node ? k : document.createTextNode(String(k)));
   }
@@ -45,6 +45,9 @@ for (const t of Object.keys(META)) MODULES[t] = { ...META[t], title: S.mod[t] };
 /* ═════════════ state + persistence (localStorage: synchronous, no flicker) ═════════════ */
 let state = VEGA.state.load(localStorage);
 let saveT = 0;
+// Creating a date formatter is slow, and a year of habits asks for hundreds of dates: keep one per shape.
+const dtfs = new Map();
+const dtf = o => { const k = JSON.stringify(o); if (!dtfs.has(k)) dtfs.set(k, new Intl.DateTimeFormat(S.locale, o)); return dtfs.get(k); };
 // Several VEGA tabs share one storage key, so a tab must never write its own copy over newer data from another tab.
 // `base` is this tab's state as of its last write or read, `lastRaw` the stored text it knows about: with no changes
 // here nothing is written, and if the stored text is not the one we know, only our own changes are merged into it.
@@ -285,7 +288,7 @@ function renderAll() {
   visible().forEach(buildTile);
   const old = field.querySelector('.wse'); if (old) old.remove();
   if (!visible().length) field.append(h('div', { class: 'wse' }, h('b', { text: S.wsEmptyTitle }), h('span', { text: S.wsEmptyHint }),
-    h('div', { class: 'row' }, Object.keys(MODULES).map(t => h('button', { class: 'btn', onclick: () => addTile(t) }, '+ ' + MODULES[t].title)))));
+    h('div', { class: 'row' }, h('button', { class: 'btn main', type: 'button', onclick: openStarters }, S.wl.menu), Object.keys(MODULES).map(t => h('button', { class: 'btn', onclick: () => addTile(t) }, '+ ' + MODULES[t].title)))));
   if (!visible().some(i => i.id === focusId)) focusId = visible()[0] ? visible()[0].id : null;
   setFocus(focusId);
   field.classList.toggle('edit', editing);
@@ -502,6 +505,38 @@ function switchWs(i) {
   if (i < 0 || i >= state.ws.length) return;
   state.active = i; focusId = null; save(); renderAll();
 }
+// Ready-made boards. On the very first run (or after a reset) the chosen ones replace the demo; later they are added.
+const starterPreview = id => h('span', { class: 'wl-p', 'aria-hidden': 'true' }, W.STARTERS[id].map(([type, x, y, w, hh]) => { const b = h('i', { class: 't-' + type }); b.style.gridArea = `${y + 1} / ${x + 1} / span ${hh} / span ${w}`; return b; }));
+function starterWs(id) {
+  const linkGroups = tab => VEGA.state.defaults().groups.filter(g => g.tab === tab).map(g => ({ id: g.id, name: S.linkGroups[g.name] || g.name, links: g.links }));
+  return { id: uid(), name: S.wl.boards[id][0].toLowerCase(), items: W.STARTERS[id].map(([type, x, y, w, hh, cfg = {}]) => { const { tab, ...rest } = cfg; return { id: uid(), type, x, y, w, h: hh, cfg: type === 'links' ? { ...rest, groups: linkGroups(tab) } : { ...rest } }; }) };
+}
+function openStarters() {
+  const L = S.wl, first = !!state.fresh, s = state.settings, on = new Set();
+  const go = h('button', { class: 'btn main', type: 'button', disabled: true, onclick: () => {
+    const ids = Object.keys(W.STARTERS).filter(id => on.has(id)); if (!ids.length) return;
+    layer.onClose = null; closeLayer(); syncIn();                          // another tab may have got past the first run meanwhile
+    const at = state.fresh ? 0 : state.ws.length, made = ids.map(starterWs);
+    state.ws = state.fresh ? made : [...state.ws, ...made];
+    delete state.fresh; switchWs(at); toast(L.done);
+  } }, L.go(0));
+  const cards = Object.keys(W.STARTERS).map(id => h('button', { class: 'wl-c', type: 'button', 'aria-pressed': 'false', onclick: e => {
+    if (on.has(id)) on.delete(id); else on.add(id);
+    e.currentTarget.setAttribute('aria-pressed', String(on.has(id))); go.disabled = !on.size; go.textContent = L.go(on.size);
+  } }, starterPreview(id), h('b', { text: L.boards[id][0] }), h('small', { text: L.boards[id][1] })));
+  const box = h('div', { class: 'wl' }, cards);
+  const themes = Object.keys(S.themes).map(id => h('button', { class: 'sw', type: 'button', 'data-theme': id, 'aria-pressed': String(id === s.theme), onclick: () => { s.theme = id; VEGA.applyTheme(id, s.accent); for (const b of themes) b.setAttribute('aria-pressed', String(b.dataset.theme === id)); save(); } },
+    h('span', { class: 'sw-p' }, h('i', { class: 'a' }), h('i', { class: 'b' }), h('i', { class: 'c' }), h('b', { text: 'Aa' })), h('span', { class: 'sw-n', text: S.themes[id] })));
+  openModal(first ? L.title : L.addTitle, [h('p', { class: 'wl-t', text: first ? L.text : L.addText }), box, first ? h('h3', { text: S.setTheme }) : null, first ? h('div', { class: 'swatches' }, themes) : null, first ? h('p', { class: 'note', text: L.foot }) : null].filter(Boolean),
+    [h('button', { class: 'btn', type: 'button', onclick: closeLayer }, first ? L.demo : S.cancel), h('span', { class: 'gap' }), go]);
+  layer.el.classList.add('wl-layer');
+  layer.el.addEventListener('keydown', e => {                              // arrows go through the boards, and through the themes
+    const list = [cards, themes].find(l => l.includes(e.target)), dir = DIRS[e.code]; if (!list || !dir || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault(); list[clamp(list.indexOf(e.target) + (dir === 'r' || dir === 'd' ? 1 : -1), 0, list.length - 1)].focus();
+  });
+  if (first) layer.onClose = () => { delete state.fresh; save(); };
+  cards[0].focus();
+}
 function newWs() {
   state.ws.push({ id: uid(), name: S.wsDefaultName, items: [] });
   switchWs(state.ws.length - 1);
@@ -627,7 +662,7 @@ const chkRow = (label, ctl) => h('label', { class: 'fr chk' }, h('span', { text:
 
 function cfgModal(title, rows, done) {
   openModal(S.cf.configure(title), rows, [h('button', { class: 'btn', type: 'button', onclick: closeLayer }, S.cancel), h('button', { class: 'btn main', type: 'button', onclick: done }, S.cf.save)]);
-  layer.el.addEventListener('keydown', e => { if (e.code === 'Enter' && e.target.matches && e.target.matches('input:not([type=checkbox]):not([type=range])')) { e.preventDefault(); done(); } });
+  layer.el.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches && e.target.matches('input:not([type=checkbox]):not([type=range])')) { e.preventDefault(); done(); } });
 }
 
 // Write the cleaned settings into the tile (empty values are removed, so defaults stay implicit) and redraw its title.
@@ -754,7 +789,7 @@ MODULES.weather.render = (body, ctx) => {
   const draw = c => {
     if (!c) { root.replaceChildren(h('div', { class: 'wx-c', text: S.wxNoData }), h('div', { class: 'wx-m', text: S.wxRetry })); return; }
     const j = c.j, cur = j.current;
-    const dn = new Intl.DateTimeFormat(S.locale, { weekday: 'short' });
+    const dn = dtf({ weekday: 'short' });
     root.replaceChildren(
       h('div', { class: 'wx-n', text: deg(cur.temperature_2m) }),
       h('div', { class: 'wx-c', text: WX(cur.weather_code) }),
@@ -808,7 +843,7 @@ MODULES.timer.render = body => {
 const today = () => W.dayKey(new Date());
 const readTask = text => W.parseTask(text, today(), VEGA.words.task);
 const dayName = d => {                                                // "today", "Fri", "3 Jan", "2 days late"
-  const n = W.dueDays(d, new Date()), f = o => new Intl.DateTimeFormat(S.locale, o).format(W.parseLocal(d, ''));
+  const n = W.dueDays(d, new Date()), f = o => dtf(o).format(W.parseLocal(d, ''));
   return n < 0 ? S.tk.late(-n) : n < 2 ? S.gm.dueIn(n) : n < 7 ? f({ weekday: 'short' }) : f({ day: 'numeric', month: 'short', ...(d.slice(0, 4) === today().slice(0, 4) ? {} : { year: 'numeric' }) });
 };
 const taskHint = p => [p.pri && S.tk[p.pri], ...p.tags.map(t => '#' + t), p.due && dayName(p.due)].filter(Boolean).join(' · ');
@@ -1087,9 +1122,9 @@ async function fetchCalendar(url) {
   const d = new Date();                                                  // this month and the two after it: what the tile can show
   return { t: Date.now(), ...VEGA.ics.occurrences(text, new Date(d.getFullYear(), d.getMonth(), 1).getTime() - 7 * 864e5, new Date(d.getFullYear(), d.getMonth() + 3, 8).getTime()) };
 }
-const clockText = ms => new Intl.DateTimeFormat(S.locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms));
+const clockText = ms => dtf({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms));
 function openEvent(e, after) {
-  const L = S.ca, long = ms => new Intl.DateTimeFormat(S.locale, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(ms)), last = e.all ? e.end - 1 : e.end, one = W.dayKey(new Date(e.start)) === W.dayKey(new Date(last));
+  const L = S.ca, long = ms => dtf({ weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(ms)), last = e.all ? e.end - 1 : e.end, one = W.dayKey(new Date(e.start)) === W.dayKey(new Date(last));
   const when = e.all ? long(e.start) + (one ? ', ' + L.allDay : ' – ' + long(last)) : `${long(e.start)}, ${clockText(e.start)}${e.end > e.start ? ' – ' + (one ? '' : long(last) + ', ') + clockText(e.end) : ''}`;
   const link = (u, t, cls) => h('a', { class: 'btn ' + cls, href: safeUrl(u), target: '_blank', rel: 'noopener noreferrer' }, t);
   openModal(e.title || L.untitled, [h('p', { class: 'ca-w', text: when }), e.place ? h('p', { text: e.place }) : null, e.feed ? h('p', { class: 'note', text: e.feed }) : null, e.text ? h('p', { class: 'ca-x', text: e.text }) : null],
@@ -1114,11 +1149,11 @@ MODULES.calendar.render = (body, ctx) => {
     b.style.setProperty('--c', `var(--${e.hue})`);
     return b;
   };
-  const title = d => { const n = W.dueDays(d, new Date()), t = new Intl.DateTimeFormat(S.locale, { weekday: 'long', day: 'numeric', month: 'long' }).format(W.parseLocal(d, '')); return n === 0 ? [L.today, t] : n === 1 ? [L.tomorrow, t] : [t, '']; };
+  const title = d => { const n = W.dueDays(d, new Date()), t = dtf({ weekday: 'long', day: 'numeric', month: 'long' }).format(W.parseLocal(d, '')); return n === 0 ? [L.today, t] : n === 1 ? [L.tomorrow, t] : [t, '']; };
   const drawMonth = ({ events, own }) => {
     const first = monthOf(shift), grid = W.monthGrid(first.getFullYear(), first.getMonth()), m = first.getMonth();
     const nav = (n, t, s) => h('button', { type: 'button', class: 'ca-g', tabindex: '-1', disabled: shift + n < 0 || shift + n > 2, title: t, 'aria-label': t, onclick: () => go(W.dayKey(n < 0 && shift + n === 0 ? new Date() : monthOf(shift + n))) }, s);
-    month.replaceChildren(h('div', { class: 'ca-h' }, h('b', { text: new Intl.DateTimeFormat(S.locale, { month: 'long', year: 'numeric' }).format(first) }), nav(-1, L.prev, '‹'), nav(1, L.nextMonth, '›')),
+    month.replaceChildren(h('div', { class: 'ca-h' }, h('b', { text: dtf({ month: 'long', year: 'numeric' }).format(first) }), nav(-1, L.prev, '‹'), nav(1, L.nextMonth, '›')),
       h('div', { class: 'ca-d', role: 'group', 'aria-label': L.feeds }, S.hb.stat.weekdays.map(w => h('small', { text: w.slice(0, 2), 'aria-hidden': 'true' })), grid.map(d => {
         const all = W.dayAgenda(d, events, own), hues = [...new Set(all.map(e => e.hue))].slice(0, 3);
         const b = h('button', { type: 'button', 'data-d': d, class: [+d.slice(5, 7) - 1 !== m && 'out', d === day && 'now', d === sel && 'sel'].filter(Boolean).join(' '), tabindex: d === sel ? '0' : '-1', 'aria-pressed': String(d === sel), 'aria-label': title(d).filter(Boolean).join(', ') + (all.length ? ', ' + L.count(all.length) : ''), onclick: () => go(d) }, String(+d.slice(8)),
@@ -1768,7 +1803,7 @@ function goalTip(cellEl, cells, overview, keys, links = {}) {
     overview && acts.length ? h('ul', { class: 'tip-l' }, acts.map(x => h('li', { class: x.s, text: x.t }))) : null,
     keys ? h('div', { class: 'tip-f', text: c.t.trim() ? S.gm.tipKeys[kind] : S.gm.tipEmpty }) : null);
 }
-const shortDate = d => new Intl.DateTimeFormat(S.locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(W.parseLocal(d, ''));
+const shortDate = d => dtf({ day: 'numeric', month: 'short', year: 'numeric' }).format(W.parseLocal(d, ''));
 
 const goalRead = id => W.goalCells(state.data[id]);
 const goalWrite = (id, cells) => { state.data[id] = { ...state.data[id], cells }; save(); };
@@ -2028,7 +2063,7 @@ function openHabitStats(id, start) {
   const L = S.hb.stat, { habits, log } = W.habitsData(state.data[id]), today = W.dayKey(new Date());
   let pick = start || '', weeks = 8;
   const root = h('div', { class: 'hs' });
-  const short = d => new Intl.DateTimeFormat(S.locale, { day: 'numeric', month: 'short' }).format(W.parseLocal(d, ''));
+  const short = d => dtf({ day: 'numeric', month: 'short' }).format(W.parseLocal(d, ''));
   const facts = t => t.days ? L.done(t.done, t.days) : L.noData;
   const delta = (now, prev) => {
     const a = W.rateOf(now), b = prev.days >= 7 ? W.rateOf(prev) : null;
@@ -2042,7 +2077,7 @@ function openHabitStats(id, start) {
   const heat = x => {
     const cols = W.habitWeeks(today, 53);
     let month = '';
-    const months = cols.map((c, i) => { const m = new Intl.DateTimeFormat(S.locale, { month: 'short' }).format(W.parseLocal(c[0], '')), t = m !== month && i < 51 ? m : ''; month = m; return h('span', { text: t }); });
+    const months = cols.map((c, i) => { const m = dtf({ month: 'short' }).format(W.parseLocal(c[0], '')), t = m !== month && i < 51 ? m : ''; month = m; return h('span', { text: t }); });
     if (months[0].textContent && months.slice(1, 3).some(m => m.textContent)) months[0].textContent = '';      // no room for a sliver of a month
     const sq = h('div', { class: 'hs-sq' }, cols.flat().map(k => { const n = k ? W.habitCount(log, x.id, k) : 0; return h('i', k ? { 'data-d': k, class: 'l' + W.habitLevel(n, x.target) } : { class: 'off' }); }));
     sq.addEventListener('pointerover', e => { const k = e.target.dataset.d; if (k) showTip(e.target, x.color, h('div', { class: 'tip-k', text: x.name }), h('div', { class: 'tip-t', text: shortDate(k) }), h('div', { class: 'tip-n', text: S.hb.tip(W.habitCount(log, x.id, k), x.target) })); else hideTip(); });
@@ -2193,7 +2228,7 @@ MODULES.inbox.render = (body, ctx) => {
 function openReview(start) {
   const L = S.rv, P = S.hb.stat, today = W.dayKey(new Date()), last = W.mondayOf(today), root = h('div', { class: 'hs rv' });
   let mon = start ? W.mondayOf(start) : W.reviewWeek(today);
-  const fmt = d => new Intl.DateTimeFormat(S.locale, { day: 'numeric', month: 'long' }).format(W.parseLocal(d, ''));
+  const fmt = d => dtf({ day: 'numeric', month: 'long' }).format(W.parseLocal(d, ''));
   const card = (cls, title, ...kids) => h('section', { class: 'hs-card ' + cls }, h('h3', { text: title }), kids.flat());
   const hue = (e, c) => { e.style.setProperty('--c', `var(--${c})`); return e; };
   const none = text => h('p', { class: 'note', text });
@@ -2226,7 +2261,7 @@ MODULES.habits.render = (body, ctx) => {
   let day = W.dayKey(new Date()), size = { w: 0, h: 0 }, cards = [], pos = 0, back = 0;
   const data = () => W.habitsData(state.data[id]);
   const write = patch => { state.data[id] = { ...state.data[id], ...patch }; save(); };
-  const nice = k => new Intl.DateTimeFormat(S.locale, { weekday: 'short', day: 'numeric', month: 'short' }).format(W.parseLocal(k, ''));
+  const nice = k => dtf({ weekday: 'short', day: 'numeric', month: 'short' }).format(W.parseLocal(k, ''));
   // As many weeks as fit: big squares for a few habits, small ones (or a single row of days) when space is short.
   const layout = n => {
     const w = size.w || 320, hh = size.h || 300, most = clamp(Math.floor((w + 10) / 230), 1, n);
@@ -3513,7 +3548,7 @@ function commands() {
   add(S.cmdPack, '', autopack);
   add(S.cmdTimerToggle, 'Space', timerToggle);
   add(S.cmdTimerReset, '', timerReset);
-  add(S.cmdNewWs, '', newWs);
+  add(S.cmdNewWs, '', newWs); add(S.wl.menu, '', openStarters);
   add(S.cmdRenameWs, 'F2', () => renameWs());
   add(S.cmdDeleteWs, '', delWs);
   if (focusId) {
@@ -3828,7 +3863,7 @@ function openSettings() {
     isExt ? h('div', { class: 'note' }, S.focusNote) : null,
     h('h3', { text: S.setData }),
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: exportData }, S.export), h('button', { class: 'btn', onclick: importData }, S.import),
-      h('button', { class: 'btn', onclick: () => { if (confirm(S.resetConfirm)) { committed = true; backupNow(); state = VEGA.state.normalize(null); ghSetToken(''); flush(true); applyBg(); closeLayer(); renderAll(); } } }, S.resetAll)),
+      h('button', { class: 'btn', onclick: () => { if (confirm(S.resetConfirm)) { committed = true; backupNow(); state = VEGA.state.normalize(null); state.fresh = true; ghSetToken(''); flush(true); applyBg(); closeLayer(); renderAll(); openStarters(); } } }, S.resetAll)),
   ], [h('button', { class: 'btn', onclick: closeLayer }, S.cancel), h('button', { class: 'btn main', onclick: apply }, S.save)]);
   layer.onClose = () => {
     if (committed) return;
@@ -3949,7 +3984,7 @@ document.addEventListener('keydown', e => {
     case 'KeyX': e.preventDefault(); return focusId && removeTile(focusId);
     case 'KeyM': { e.preventDefault(); const rec = tiles.get(focusId); return rec && openTileMenu(focusId, rec.el.querySelector('.tmn')); }
     case 'KeyZ': e.preventDefault(); return undo();
-    case 'Enter':
+    case 'Enter': case 'NumpadEnter':
       if (mode === 'resize') { e.preventDefault(); setMode('normal'); return; }
       if (e.target.closest && e.target.closest('button, a')) return;   // let focused controls activate natively
       if (focusId) { e.preventDefault(); enterTile(focusId); }
@@ -4008,6 +4043,7 @@ renderAll();
 tickAll();
 if (/[?&#]settings\b/.test(location.search + location.hash)) { history.replaceState(null, '', location.pathname); openSettings(); }
 { const m = /[?&]go=([^&#]+)/.exec(location.search); if (m) { history.replaceState(null, '', location.pathname); try { goTo(decodeURIComponent(m[1])); } catch { /* a broken address */ } } }
+if (state.fresh && !layer) openStarters();
 setTimeout(syncBell, 0);                                             // after the first paint
 setInterval(() => { syncIn(); tickAll(); }, 1000);
 addEventListener('storage', e => { if (e.key === KEY) syncIn(); });

@@ -123,7 +123,9 @@ explicitly — do not claim a test run happened if it didn't.
 
 Look at visual changes in a real browser too: jsdom has no layout, focus
 quirks or container queries. Headless `google-chrome` with a temporary
-profile works here.
+profile works here, and so does `firefox-esr --headless
+--remote-debugging-port` (WebDriver BiDi; `webExtension.install` loads this
+folder as the real extension). Check both before a release.
 
 ## Releases
 
@@ -209,10 +211,15 @@ parsed by `ics.js`, only expanded events are cached in `hud.cal`), and
 notifications for both. No new manifest permission: feeds use the optional
 `*://*/*` per host, like RSS.
 
-0.11.0 is not yet committed: the GitHub widget (`github`; `gh*` in
+0.11.0 shipped (commit `906d2b8`): the GitHub widget (`github`; `gh*` in
 `widgets.js`, `askGitHub`/`loadGitHub` in `app.js`). The token is under its own
 key `hud.gh.token`, never in `state`, so it is not exported or backed up: keep
-it that way. No new permissions. `zip/vega-0.11.0.zip` is built.
+it that way. No new permissions.
+
+0.12.0 is not yet committed: the welcome screen (`openStarters` in `app.js`,
+layouts in `STARTERS` in `widgets.js`). `state.fresh` marks a first run and is
+dropped once it is answered. `h()` flattens nested arrays at any depth.
+No new permissions. `zip/vega-0.12.0.zip` is built.
 
 The user is holding all versions since 0.7.4 back for one big release: keep
 building them, do not push to publish. Right before 1.0 the whole interface

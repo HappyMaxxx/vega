@@ -101,7 +101,9 @@ The **goal map** is the 9×9 sheet Shohei Ohtani filled in at sixteen: one goal 
 
 ## Quick start
 
-1. Open a new tab. The focused tile has corner brackets.
+<p align="center"><img src="docs/img/welcome.png" alt="Welcome screen with ready-made boards" width="70%"></p>
+
+1. Open a new tab and pick one or more ready-made boards, or look at the demo. The focused tile has corner brackets.
 2. `h j k l` (or arrows) move between tiles. `Shift` + the same keys moves the tile. `r` resizes it.
 3. `Enter` goes inside a tile: type in notes, walk through tasks and links with the arrows. `Esc` comes back.
 4. `/` opens the command bar. `,` opens settings. `?` shows every shortcut.
@@ -264,7 +266,8 @@ See the checklist in [docs/WIDGETS.md](docs/WIDGETS.md#checklist) and the [chang
 - **0.8** Goal map (a 9×9 mandala chart with an in-place editor, hints and Ohtani's own sheet as an example) and a habit tracker (shipped).
 - **0.10** Calendar (ICS, Google Calendar through its secret address), tasks with dates, priorities and tags, a task board (shipped).
 - **0.11** GitHub: reviews, your pull requests, your issues, with notifications (shipped).
-- **Next** live target positions for air-raid alerts, once a source permits reuse.
+- **0.12** Welcome screen with ready-made boards, checked in Firefox, faster start (shipped).
+- **Next** the interface in six languages, then 1.0; live target positions for air-raid alerts, once a source permits reuse.
 - **Ideas** a radio/music player, recorded sound loops.
 - **Later** Google Calendar/Tasks through sign-in, Jira panel, optional AI in the command bar (your own key, stored locally), browser sync, packaging scripts, the interface in six languages (before 1.0), config export/import as a shareable code (your whole setup — workspaces, tile layout, widget settings — packed into one string someone else can paste in to reproduce it exactly, the way CS2 shares a settings/config string).
 

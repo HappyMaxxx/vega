@@ -820,6 +820,8 @@ function habitBump(log, id, day, target) {
 const dayNo = key => { const [y, m, d] = key.split('-').map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
 const dayNames = new Map();
 const noDay = n => { let k = dayNames.get(n); if (!k) dayNames.set(n, k = new Date(n * 864e5).toISOString().slice(0, 10)); return k; };
+const realDays = new Map();
+const isDay = key => { let v = realDays.get(key); if (v === undefined) realDays.set(key, v = !!parseLocal(key, '')); return v; };
 const weekdayNo = n => ((n + 3) % 7 + 7) % 7;                            // 0 = Monday
 const weekdayOf = key => weekdayNo(dayNo(key));
 const mondayOf = key => noDay(dayNo(key) - weekdayOf(key));
@@ -854,7 +856,7 @@ function habitRuns(log, x, today) {
 }
 function habitStats(log, x, today) {
   const runs = habitRuns(log, x, today), live = runs.find(r => r.live), mine = isObj(log[x.id]) ? log[x.id] : {};
-  return { streak: live ? live.n : 0, best: runs.length ? runs[0].n : 0, total: Object.keys(mine).filter(d => parseLocal(d, '') && habitCount(log, x.id, d) >= x.target).length };
+  return { streak: live ? live.n : 0, best: runs.length ? runs[0].n : 0, total: Object.keys(mine).filter(d => isDay(d) && habitCount(log, x.id, d) >= x.target).length };
 }
 // Where a habit stands today. `got` of `plan`: this week. `due`: worth doing today. `must`: skipping today breaks the plan.
 function habitNow(log, x, today) {
@@ -868,7 +870,7 @@ function habitNow(log, x, today) {
 
 /* Statistics. A habit counts from the first day it was ever marked, and today counts only once it is done, so neither
    the time before a habit existed nor a day that is still going on looks like a failure. */
-const habitStart = (log, id) => Object.keys(isObj(log[id]) ? log[id] : {}).filter(d => parseLocal(d, '') && habitCount(log, id, d) > 0).sort()[0] || '';
+const habitStart = (log, id) => { let first = ''; for (const d of Object.keys(isObj(log[id]) ? log[id] : {})) if ((!first || d < first) && isDay(d) && habitCount(log, id, d) > 0) first = d; return first; };
 const tally = () => ({ done: 0, days: 0 });
 const addTo = (t, v) => { if (v !== null) { t.days++; t.done += v; } };
 const rateOf = t => t.days ? t.done / t.days : null;
@@ -952,6 +954,16 @@ function habitWeeks(today, weeks) {
   const first = addDays(today, -wd - 7 * (weeks - 1));
   return Array.from({ length: weeks }, (_, w) => Array.from({ length: 7 }, (__, i) => { const k = addDays(first, w * 7 + i); return k > today ? null : k; }));
 }
+
+/* ───────────── ready-made boards: [type, x, y, w, h, cfg] on the 12 × 8 grid ─────────────
+   `cfg.tab` of a links tile names the starter links it is filled with. Nothing here asks for a permission by itself. */
+const STARTERS = {
+  work: [['calendar', 0, 0, 5, 5], ['tasks', 5, 0, 3, 5], ['inbox', 8, 0, 4, 3], ['notes', 8, 3, 4, 2], ['board', 0, 5, 8, 3], ['links', 8, 5, 4, 3, { tab: 'myself' }]],
+  code: [['github', 0, 0, 4, 5], ['tasks', 4, 0, 3, 5], ['clock', 7, 0, 5, 2], ['timer', 7, 2, 5, 3], ['links', 0, 5, 7, 3, { tab: 'dev' }], ['notes', 7, 5, 5, 3]],
+  study: [['timer', 0, 0, 4, 3], ['tasks', 4, 0, 4, 5], ['calendar', 8, 0, 4, 5], ['habits', 0, 3, 4, 5], ['notes', 4, 5, 5, 3], ['ambient', 9, 5, 3, 3]],
+  life: [['clock', 0, 0, 3, 2], ['weather', 3, 0, 3, 2], ['habits', 6, 0, 6, 4], ['goals', 0, 2, 6, 6], ['calendar', 6, 4, 6, 4]],
+  calm: [['clock', 2, 1, 8, 3, { style: 'minimal', align: 'center' }], ['links', 3, 5, 6, 2, { tab: 'chill', layout: 'chips' }]],
+};
 
 /* ───────────── tasks: one shared list, seen as a checklist or as a board ─────────────
    { id, text, done } since the first version; everything else is optional: doing, pri 'high' | 'low', due 'YYYY-MM-DD',
@@ -1224,7 +1236,7 @@ const out = {
   RSS_FEEDS_MAX, parseFeed, feedTitle, mergeFeedItems, rssCfg,
   HUES, GOAL_VIEWS, GOAL_STATES, GOAL_ORDER, goalKeyAt, goalPos, goalArea, goalKind, goalCells, goalCell, goalHue, goalSet, goalProgress, dueDays, matchIdeas, goalsCfg,
   HABITS_MAX, dayKey, addDays, habitsData, habitCount, habitLevel, habitBump, habitStats, habitWeeks, habitRuns, HABIT_RANGES, habitReport, habitAdvice, rateOf,
-  TASK_STATES, TASK_SORTS, taskTag, taskInfo, taskMove, parseDay, parseTask, newTask, tasksCfg, tagged, sortTasks, placeTask, CAL_FEEDS_MAX, calUrl, calendarCfg, calEvents, boardDates, dayAgenda, monthGrid,
+  STARTERS, TASK_STATES, TASK_SORTS, taskTag, taskInfo, taskMove, parseDay, parseTask, newTask, tasksCfg, tagged, sortTasks, placeTask, CAL_FEEDS_MAX, calUrl, calendarCfg, calEvents, boardDates, dayAgenda, monthGrid,
   GH_API, GH_QUERY, GH_PARTS, GH_STATES, ghToken, ghParse, ghState, githubCfg, ghView,
   habitWhen, habitUnit, habitUnits, habitNow, habitDue, dayNo, mondayOf, collect, goalHabits, guessWhen, reviewWeek, weekReview, NOTIFY_KINDS, notifyCfg, notices, inboxMark,
 };

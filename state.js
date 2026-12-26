@@ -117,7 +117,9 @@ function load(storage) {
     if (usable && (parsed.v !== 1 || parsed.rev !== REV)) put(BACKUP, raw);        // first run after an update
     else if (!usable) { let has = null; try { has = storage.getItem(BACKUP); } catch { /* ignore */ } put(has ? BAD : BACKUP, raw); }
   }
-  return normalize(parsed);
+  const out = normalize(parsed);
+  if (!raw) out.fresh = true;            // the very first run: the page offers ready-made boards, and drops the mark once that is answered
+  return out;
 }
 
 // Three-way merge of plain JSON, for two open tabs that both changed the state. `base` is what this tab last agreed on

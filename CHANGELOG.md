@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.12.0
+
+### Added
+- **Welcome screen.** The first time VEGA opens it offers ready-made boards (Work, Code, Study, Life, Calm) and the themes. Pick one or several, or look at the demo. Existing users do not see it.
+- The same boards can be added later as new workspaces: command bar → *Ready-made boards…*, or the button on an empty workspace.
+
+### Changed
+- Boards with habits and a calendar open faster: date formats and day checks are no longer repeated for every square.
+- *Reset everything* brings the welcome screen back.
+
+### Fixed
+- Settings → Notifications showed `[object HTMLLabelElement]` instead of its switches (since 0.9.0).
+- `Enter` on the number pad goes into a tile and saves a dialog, like the main one.
+
+No new permissions.
+
 ## 0.11.0
 
 ### Added
