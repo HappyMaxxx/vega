@@ -814,6 +814,88 @@ function habitStats(log, id, target, today) {
   for (const d of days) { run = prev && addDays(prev, 1) === d ? run + 1 : 1; best = Math.max(best, run); prev = d; }
   return { streak, best, total: days.length };
 }
+// Every unbroken run of days, longest first.
+function habitRuns(log, x) {
+  const runs = [];
+  for (const d of Object.keys(isObj(log[x.id]) ? log[x.id] : {}).filter(k => parseLocal(k, '') && habitCount(log, x.id, k) >= x.target).sort()) {
+    const r = runs[runs.length - 1];
+    if (r && addDays(r.to, 1) === d) { r.to = d; r.n++; } else runs.push({ from: d, to: d, n: 1 });
+  }
+  return runs.sort((a, b) => b.n - a.n || (a.to < b.to ? 1 : -1));
+}
+
+/* Statistics. A habit counts from the first day it was ever marked, and today counts only once it is done, so neither
+   the time before a habit existed nor a day that is still going on looks like a failure. */
+const habitStart = (log, id) => Object.keys(isObj(log[id]) ? log[id] : {}).filter(d => parseLocal(d, '') && habitCount(log, id, d) > 0).sort()[0] || '';
+const weekdayOf = key => { const [y, m, d] = key.split('-').map(Number); return (new Date(y, m - 1, d, 12).getDay() + 6) % 7; };   // 0 = Monday
+const tally = () => ({ done: 0, days: 0 });
+const addTo = (t, v) => { if (v !== null) { t.days++; t.done += v; } };
+const rateOf = t => t.days ? t.done / t.days : null;
+// (day) => 1 done, 0 missed, null not counted
+function habitJudge(log, x, today) {
+  const start = habitStart(log, x.id);
+  return d => { const ok = habitCount(log, x.id, d) >= x.target; return !start || d < start || d > today || (d === today && !ok) ? null : ok ? 1 : 0; };
+}
+const HABIT_RANGES = [8, 26, 52];                                        // weeks
+function habitReport(habits, log, today, weeks) {
+  const judges = habits.map(x => habitJudge(log, x, today)), cols = habitWeeks(today, weeks), from = cols[0][0], before = addDays(from, -7 * weeks);
+  const rep = { from, now: tally(), prev: tally(), perfect: tally(), weekdays: Array.from({ length: 7 }, tally), weeks: cols.map(c => ({ from: c[0], ...tally() })), habits: habits.map(x => ({ x, now: tally(), prev: tally() })) };
+  for (let d = before; d < from; d = addDays(d, 1)) judges.forEach((j, i) => { const v = j(d); addTo(rep.prev, v); addTo(rep.habits[i].prev, v); });
+  cols.forEach((c, w) => c.forEach((d, wd) => {
+    if (!d) return;
+    const vs = judges.map(j => j(d));
+    vs.forEach((v, i) => { addTo(rep.now, v); addTo(rep.weeks[w], v); addTo(rep.weekdays[wd], v); addTo(rep.habits[i].now, v); });
+    const seen = vs.filter(v => v !== null);
+    // today can already be perfect, but never "not perfect yet"
+    if (seen.length && (d !== today || seen.length === habits.length)) addTo(rep.perfect, seen.every(Boolean) ? 1 : 0);
+  }));
+  return rep;
+}
+// How many standard errors apart two rates are: patterns are only reported when chance is an unlikely explanation.
+function rateGap(a, b) {
+  if (!a.days || !b.days) return 0;
+  const p = (a.done + b.done) / (a.days + b.days), se = Math.sqrt(p * (1 - p) * (1 / a.days + 1 / b.days));
+  return se ? (a.done / a.days - b.done / b.days) / se : 0;
+}
+// Advice as plain facts, most urgent first; strings.js turns them into words. One of each kind, for its clearest case.
+function habitAdvice(habits, log, today, max = 5) {
+  const found = [], add = (kind, weight, size, facts) => found.push({ kind, weight, size, ...facts });
+  const span = (j, a, b) => { const t = tally(); for (let i = a; i <= b; i++) addTo(t, j(addDays(today, -i))); return t; };
+  const all = tally(), judges = habits.map(x => habitJudge(log, x, today));
+  habits.forEach((x, i) => {
+    const j = judges[i], start = habitStart(log, x.id);
+    if (!start) { add('begin', 40, 0, { x }); return; }
+    const st = habitStats(log, x.id, x.target, today), today1 = habitCount(log, x.id, today) >= x.target, t56 = span(j, 0, 55), rate = rateOf(t56) || 0;
+    all.done += t56.done; all.days += t56.days;
+    if (!today1 && st.streak >= 3) add('risk', 90, st.streak, { x, n: st.streak });
+    if (!today1 && j(addDays(today, -1)) === 0 && j(addDays(today, -2)) === 0 && t56.days >= 7 && rate >= .3) add('twice', 80, rate, { x });
+    if (st.streak >= 7 && st.streak === st.best) add('record', 60, st.streak, { x, n: st.streak });
+    else if (st.streak >= 5 && st.best - st.streak <= 3) add('near', 70, st.streak, { x, n: st.best - st.streak + 1, best: st.best });
+    const counts = []; for (let d = 1; d < 56; d++) { const n = habitCount(log, x.id, addDays(today, -d)); if (n) counts.push(n); }
+    const usual = counts.sort((a, b) => a - b)[Math.floor(counts.length / 2)];
+    if (x.target > 1 && counts.length >= 10 && rate < .5 && usual < x.target) add('partial', 75, 1 - rate, { x, usual, target: x.target });
+    else if (t56.days >= 21 && rate < .4) add('low', 72, 1 - rate, { x, rate });
+    else if (t56.days >= 42 && rate >= .9) add('steady', 45, rate, { x, rate });
+    const a = span(j, 0, 13), b = span(j, 14, 41), z = a.days >= 10 && b.days >= 14 ? rateGap(a, b) : 0;
+    if (z <= -2) add('drop', 78, -z, { x, now: rateOf(a), was: rateOf(b) });
+    if (z >= 2) add('rise', 50, z, { x, now: rateOf(a), was: rateOf(b) });
+    const wd = Array.from({ length: 7 }, tally); for (let d = 0; d < 182; d++) { const k = addDays(today, -d); addTo(wd[weekdayOf(k)], j(k)); }
+    wd.forEach((t, w) => {
+      const rest = wd.reduce((s, o, n) => n === w ? s : { done: s.done + o.done, days: s.days + o.days }, tally()), g = t.days >= 6 ? rateGap(t, rest) : 0;
+      if (g <= -2.7) add('weekday', 65, -g, { x, day: w, rate: rateOf(t), rest: rateOf(rest) });      // stricter: seven days are compared at once
+    });
+  });
+  for (const [i, a] of habits.entries()) for (const [k, b] of habits.entries()) {
+    if (i === k) continue;
+    const yes = tally(), no = tally();
+    for (let d = 0; d < 182; d++) { const day = addDays(today, -d), va = judges[i](day), vb = judges[k](day); if (va !== null && vb !== null) addTo(va ? yes : no, vb); }
+    const g = yes.days >= 10 && no.days >= 10 ? rateGap(yes, no) : 0;
+    if (g >= 3.2) add('pair', 58, g, { x: a, y: b, withIt: rateOf(yes), without: rateOf(no) });
+  }
+  if (habits.length > 6 && all.days >= 60 && rateOf(all) < .5) add('many', 85, 1, { n: habits.length, rate: rateOf(all) });
+  const seen = new Set(), out = found.sort((a, b) => b.weight - a.weight || b.size - a.size).filter(f => !seen.has(f.kind) && seen.add(f.kind)).slice(0, max);
+  return out.length ? out : [{ kind: 'quiet', early: all.days < 14 * habits.length }];
+}
 // Columns of seven days, Monday first, ending with the current week; days still to come are null.
 function habitWeeks(today, weeks) {
   const [y, m, d] = today.split('-').map(Number), wd = (new Date(y, m - 1, d, 12).getDay() + 6) % 7;
@@ -837,7 +919,7 @@ const out = {
   flattenBookmarks, searchBookmarks, bookmarksCfg,
   RSS_FEEDS_MAX, parseFeed, feedTitle, mergeFeedItems, rssCfg,
   HUES, GOAL_VIEWS, GOAL_STATES, GOAL_ORDER, goalKeyAt, goalPos, goalArea, goalKind, goalCells, goalCell, goalHue, goalSet, goalProgress, dueDays, matchIdeas, goalsCfg,
-  HABITS_MAX, dayKey, addDays, habitsData, habitCount, habitLevel, habitBump, habitStats, habitWeeks,
+  HABITS_MAX, dayKey, addDays, habitsData, habitCount, habitLevel, habitBump, habitStats, habitWeeks, habitRuns, HABIT_RANGES, habitReport, habitAdvice, rateOf,
 };
 (g.VEGA = g.VEGA || {}).w = out;
 if (typeof module !== 'undefined' && module.exports) module.exports = out;

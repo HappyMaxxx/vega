@@ -2603,4 +2603,57 @@ describe('goal map and habits', () => {
       a.key('KeyZ'); assert.deepEqual(data(a).log, { a: { '2026-01-01': 1 }, b: { '2026-01-02': 2 } }); assert.equal(a.w.document.querySelectorAll('.hb-k').length, 2);
     } finally { await a.close(); }
   });
+
+  const T0 = '2026-12-26';                                              // a Saturday
+  const fill = (n, f) => { const o = {}; for (let i = 0; i < n; i++) { const d = Wd.addDays(T0, -i); if (f(i, d)) o[d] = typeof f(i, d) === 'number' ? f(i, d) : 1; } return o; };
+  const H = (id, target = 1) => ({ id, name: id.toUpperCase(), color: 'red', target });
+
+  test('statistics: days before the first mark and an open today are not failures', () => {
+    const log = { a: fill(10, i => i > 0 && i % 2 === 1) }, r = Wd.habitReport([H('a')], log, T0, 8);      // first mark nine days ago
+    assert.deepEqual(r.now, { done: 5, days: 9 }); assert.deepEqual(r.prev, { done: 0, days: 0 }); assert.equal(r.weeks.length, 8); assert.equal(Wd.rateOf(r.weeks[0]), null);
+    assert.equal(r.weekdays.reduce((n, t) => n + t.days, 0), 9); assert.equal(r.weekdays[5].days, 1, 'only last Saturday, not today');
+    log.a[T0] = 1; assert.deepEqual(Wd.habitReport([H('a')], log, T0, 8).now, { done: 6, days: 10 });
+    const two = Wd.habitReport([H('a'), H('b')], { a: fill(20, () => true), b: fill(20, i => i > 9) }, T0, 8);
+    assert.deepEqual(two.perfect, { done: 10, days: 19 }); assert.deepEqual(two.habits.map(x => x.now.done), [20, 10]);
+    assert.deepEqual(Wd.habitRuns({ a: fill(12, i => i !== 4) }, H('a')).map(x => [x.from, x.to, x.n]), [['2026-12-15', '2026-12-21', 7], ['2026-12-23', T0, 4]]);
+    assert.equal(Wd.habitReport([H('a')], {}, T0, 52).now.days, 0);
+  });
+
+  test('advice: each rule fires on its own pattern, noise stays quiet', () => {
+    const kinds = (hs, log) => Wd.habitAdvice(hs, log, T0, 20).map(f => f.kind), one = (f, n = 100, t = 1) => kinds([H('a', t)], { a: fill(n, f) });
+    assert.deepEqual(kinds([H('a')], {}), ['begin']); assert.deepEqual(Wd.habitAdvice([H('a')], { a: fill(2, () => true) }, T0), [{ kind: 'quiet', early: true }]);
+    assert.ok(one(i => i > 0 && i < 5 || i > 10).includes('risk')); assert.ok(one(i => i > 2).includes('twice'));
+    assert.ok(one(i => i !== 40).includes('steady')); assert.ok(one(() => true).includes('record')); assert.ok(one(i => i < 9 || i > 9 && i < 20).includes('near'));
+    assert.ok(one(i => i > 14 || i % 5 === 0).includes('drop')); assert.ok(one(i => i < 14 || i % 4 === 0).includes('rise')); assert.ok(one(i => i % 4 === 1).includes('low'));
+    assert.ok(one(i => 2 + i % 3, 60, 8).includes('partial'));
+    const wd = Wd.habitAdvice([H('a')], { a: fill(180, (i, d) => new Date(d + 'T12:00').getDay() !== 0) }, T0, 20).find(f => f.kind === 'weekday'); assert.equal(wd.day, 6); assert.equal(wd.rate, 0);
+    const pair = kinds([H('a'), H('b')], { a: fill(120, i => i % 3 > 0), b: fill(120, i => i % 3 > 0 && i % 7 > 0) }); assert.ok(pair.includes('pair'));
+    const eight = 'abcdefgh'.split('').map(x => H(x)); assert.ok(kinds(eight, Object.fromEntries(eight.map((x, k) => [x.id, fill(60, i => (i * 7 + k * 3) % 5 < 2)]))).includes('many'));
+    // pure chance, many times over: "patterns" must stay rare
+    let seed = 42, hits = 0; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    for (let n = 0; n < 100; n++) { const a = fill(182, () => rnd() < .6), b = fill(182, () => rnd() < .6), k = kinds([H('a'), H('b')], { a, b }); if (k.includes('weekday') || k.includes('pair')) hits++; }
+    assert.ok(hits < 12, `${hits} of 100 random boards showed a weekday or pair pattern`);
+    for (const k of ['risk', 'many', 'twice', 'drop', 'partial', 'low', 'near', 'weekday', 'record', 'pair', 'rise', 'steady', 'begin', 'quiet']) assert.equal(S.hb.stat.tips[k]({ name: 'x' }).length, 2);
+  });
+
+  test('statistics page: opens from the tile menu and with S, filters by habit and period, changes no data', async () => {
+    const real = Wd.dayKey(new Date()), days = n => Object.fromEntries(Array.from({ length: n }, (_, i) => [Wd.addDays(real, -i), 1]));
+    const a = await boot(seed('habits', { habits: [{ id: 'a', name: 'Read', color: 'red', target: 1 }, { id: 'b', name: 'Run', color: 'blue', target: 1 }], log: { a: days(30), b: days(5) } }), quiet);
+    try {
+      const before = JSON.stringify(data(a)); a.key('KeyM');
+      [...a.w.document.querySelectorAll('.mi')].find(b => b.textContent.startsWith(S.hb.stat.menu)).click();
+      const kpis = () => [...a.w.document.querySelectorAll('.hs-kpi b')].map(b => b.textContent);
+      assert.deepEqual(kpis(), ['100%', '30', '30 days', '35']); assert.equal(a.w.document.querySelectorAll('.hs-wide .hs-col').length, 8); assert.equal(q(a, '.hs-heat'), null);
+      q(a, '.hs-r button:nth-child(3)').click(); assert.equal(a.w.document.querySelectorAll('.hs-wide .hs-col').length, 52);
+      [...a.w.document.querySelectorAll('button.hs-row')].find(b => b.textContent.startsWith('Run')).click();
+      assert.deepEqual(kpis(), ['100%', '5 days', '5 days', '5']); assert.ok(q(a, '.hs-heat')); assert.equal(a.w.document.activeElement.textContent, 'Run');
+      const chart = q(a, '.hs-wide .hs-bars'); chart.focus(); press(a, 'ArrowLeft'); press(a, 'ArrowRight'); assert.match(q(a, '.tip').textContent, /Week of .*100%.*done/);
+      assert.equal(/undefined|null|NaN/.test(q(a, '.hs').textContent), false);
+      a.w.document.dispatchEvent(new a.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); assert.equal(q(a, '.tip'), null);
+      a.key('Enter'); press(a, 's', 'KeyS'); assert.equal(q(a, '.hs-f [aria-pressed="true"]').textContent, 'Read');
+      assert.equal(JSON.stringify(data(a)), before);
+    } finally { await a.close(); }
+    const e = await boot(seed('habits'), quiet);
+    try { e.key('KeyM'); assert.equal([...e.w.document.querySelectorAll('.mi')].some(b => b.textContent.startsWith(S.hb.stat.menu)), false, 'nothing to show without habits'); } finally { await e.close(); }
+  });
 });

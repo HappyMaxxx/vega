@@ -420,6 +420,7 @@ function openTileMenu(id, anchor) {
   const act = fn => () => { closeLayer(); fn(); };
   const items = [
     { label: S.tileDuplicate, run: act(() => duplicateTile(id)) },
+    ...(tiles.get(id) && tiles.get(id).api.extra ? tiles.get(id).api.extra().map(x => ({ ...x, run: act(x.run) })) : []),
     ...(tiles.get(id) && tiles.get(id).api.configure ? [{ label: S.tileConfigure, run: act(() => tiles.get(id).api.configure()) }] : []),
     { label: S.tileResetSize, hint: `${MODULES[it.type].def[0]}×${MODULES[it.type].def[1]}`, run: act(() => resetTileSize(id)) },
     ...state.ws.flatMap((w, i) => i === state.active ? [] : [{ label: S.tileMoveItem(w.name || String(i + 1)), hint: i < 9 ? `Shift+${i + 1}` : '', run: act(() => moveTileToWs(id, i)) }]),
@@ -1588,6 +1589,95 @@ MODULES.goals.render = (body, ctx) => {
   };
 };
 
+/* ═════════════ habit statistics: a page of charts over one tile's habits ═════════════ */
+// Columns on a 0–100% scale. Point at a column, or focus the chart and use the arrow keys, to read it.
+function statBars(label, items, color, every = 1) {
+  const cols = items.map((x, i) => {
+    const bar = h('i', { class: x.v === null ? 'none' : x.v === 0 ? 'zero' : '' }); if (x.v) bar.style.height = x.v * 100 + '%';
+    return h('div', { class: 'hs-col' }, h('div', { class: 'hs-hit' }, bar), h('span', { text: (items.length - 1 - i) % every === 0 ? x.x : '' }));
+  });
+  const el = h('div', { class: 'hs-bars', role: 'group', tabindex: '0', 'aria-label': `${label}. ${items.map(x => `${x.x}: ${S.hb.stat.pct(x.v)}`).join(', ')}` },
+    h('div', { class: 'hs-y', 'aria-hidden': 'true' }, [100, 50, 0].map(n => h('span', { text: n + '%' }))), h('div', { class: 'hs-plot' }, cols));
+  el.style.setProperty('--c', `var(--${color})`);
+  let cur = -1;
+  const show = i => { off(); cur = i; cols[i].classList.add('on'); showTip(cols[i].querySelector('i'), color, h('div', { class: 'tip-k', text: items[i].name }), h('div', { class: 'tip-t', text: S.hb.stat.pct(items[i].v) }), h('div', { class: 'tip-n', text: items[i].note })); };
+  const off = () => { if (cur >= 0) cols[cur].classList.remove('on'); cur = -1; hideTip(); };
+  el.addEventListener('pointerover', e => { const i = cols.indexOf(e.target.closest('.hs-col')); if (i >= 0) show(i); });
+  el.addEventListener('pointerleave', off); el.addEventListener('blur', off);
+  el.addEventListener('focus', () => { if (el.matches(':focus-visible')) show(items.length - 1); });
+  el.addEventListener('keydown', e => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) { e.preventDefault(); show(clamp((cur < 0 ? items.length : cur) + d, 0, items.length - 1)); } });
+  return el;
+}
+function openHabitStats(id, start) {
+  const L = S.hb.stat, { habits, log } = W.habitsData(state.data[id]), today = W.dayKey(new Date());
+  let pick = start || '', weeks = 8;
+  const root = h('div', { class: 'hs' });
+  const short = d => new Intl.DateTimeFormat(S.locale, { day: 'numeric', month: 'short' }).format(W.parseLocal(d, ''));
+  const facts = t => t.days ? L.done(t.done, t.days) : L.noData;
+  const delta = (now, prev) => {
+    const a = W.rateOf(now), b = prev.days >= 7 ? W.rateOf(prev) : null;
+    if (a === null || b === null) return null;
+    const n = Math.round(a * 100) - Math.round(b * 100);
+    return h('span', { class: 'hs-d ' + (n > 0 ? 'up' : n < 0 ? 'dn' : ''), text: L.points(n) });
+  };
+  const kpi = (name, value, ...note) => h('div', { class: 'hs-kpi' }, h('span', { text: name }), h('b', { text: value }), h('small', {}, note));
+  const card = (cls, title, ...kids) => h('section', { class: 'hs-card ' + cls }, h('h3', { text: title }), ...kids);
+  const choose = v => { pick = v; draw(); const b = root.querySelector('.hs-f [aria-pressed="true"]'); if (b) b.focus(); };
+  const heat = x => {
+    const cols = W.habitWeeks(today, 53);
+    let month = '';
+    const months = cols.map((c, i) => { const m = new Intl.DateTimeFormat(S.locale, { month: 'short' }).format(W.parseLocal(c[0], '')), t = m !== month && i < 51 ? m : ''; month = m; return h('span', { text: t }); });
+    if (months[0].textContent && months.slice(1, 3).some(m => m.textContent)) months[0].textContent = '';      // no room for a sliver of a month
+    const sq = h('div', { class: 'hs-sq' }, cols.flat().map(k => { const n = k ? W.habitCount(log, x.id, k) : 0; return h('i', k ? { 'data-d': k, class: 'l' + W.habitLevel(n, x.target) } : { class: 'off' }); }));
+    sq.addEventListener('pointerover', e => { const k = e.target.dataset.d; if (k) showTip(e.target, x.color, h('div', { class: 'tip-k', text: x.name }), h('div', { class: 'tip-t', text: shortDate(k) }), h('div', { class: 'tip-n', text: S.hb.tip(W.habitCount(log, x.id, k), x.target) })); else hideTip(); });
+    sq.addEventListener('pointerleave', hideTip);
+    const el = h('div', { class: 'hs-heat hb-h', role: 'img', 'aria-label': `${L.year}: ${L.days(W.habitStats(log, x.id, x.target, today).total)}` }, h('div', { class: 'hs-mo' }, months), sq,
+      x.target > 1 ? h('div', { class: 'hs-key' }, L.less, [0, 1, 2, 3, 4].map(n => h('i', { class: 'l' + n })), L.more) : null);
+    el.style.setProperty('--c', `var(--${x.color})`);
+    return el;
+  };
+  const advice = shown => {
+    const list = W.habitAdvice(shown, log, today);
+    return card('hs-adv', L.advice, h('ul', {}, list.map(f => {
+      const p = {}; for (const k of ['rate', 'now', 'was', 'rest', 'withIt', 'without']) if (k in f) p[k] = L.pct(f[k]);
+      const [t, text] = L.tips[f.kind]({ ...f, ...p, name: f.x && f.x.name, other: f.y && f.y.name, day: L.weekdaysLong[f.day] });
+      const li = h('li', {}, h('b', { text: t }), h('p', { text }));
+      if (f.x) li.style.setProperty('--c', `var(--${f.x.color})`);
+      return li;
+    })), h('p', { class: 'note', text: L.how }));
+  };
+  const draw = () => {
+    hideTip();
+    const one = habits.find(x => x.id === pick), shown = one ? [one] : habits, color = one ? one.color : 'hot', r = W.habitReport(shown, log, today, weeks);
+    const stats = shown.map(x => ({ x, ...W.habitStats(log, x.id, x.target, today) })), top = [...stats].sort((a, b) => b.streak - a.streak)[0], best = [...stats].sort((a, b) => b.best - a.best)[0];
+    const seg = (cls, label, opts, cur, on) => h('div', { class: cls, role: 'group', 'aria-label': label }, opts.map(([v, t, c]) => { const b = h('button', { type: 'button', 'aria-pressed': String(v === cur), onclick: () => on(v) }, c ? h('i') : null, t); if (c) b.style.setProperty('--c', `var(--${c})`); return b; }));
+    const filters = h('div', { class: 'hs-top' }, seg('hs-f', L.filter, [['', L.all], ...habits.map(x => [x.id, x.name, x.color])], one ? one.id : '', choose),
+      seg('seg3 hs-r', L.range, W.HABIT_RANGES.map(n => [n, L.ranges[n]]), weeks, n => { weeks = n; draw(); root.querySelector('.hs-r [aria-pressed="true"]').focus(); }));
+    const d = delta(r.now, r.prev);
+    const kpis = h('div', { class: 'hs-kpis' },
+      kpi(L.completion, L.pct(W.rateOf(r.now)), d, ' ' + (d ? L.before : L.noBefore)),
+      one ? kpi(L.streak, L.days(top.streak)) : kpi(L.perfect, String(r.perfect.done), L.ofDays(r.perfect.days) + ' · ' + L.perfectNote),
+      one ? kpi(L.best, L.days(best.best), L.bestNote) : kpi(L.longestNow, L.days(top.streak), top.streak ? top.x.name : ''),
+      kpi(one ? L.checks : L.checksAll, String(r.now.done), one ? L.ofDays(r.now.days) : L.times(r.now.days)));
+    const weekItems = r.weeks.map(w => ({ x: short(w.from), name: L.week(short(w.from)), v: W.rateOf(w), note: facts(w) }));
+    const dayItems = r.weekdays.map((t, i) => ({ x: L.weekdays[i], name: L.weekdaysLong[i], v: W.rateOf(t), note: facts(t) }));
+    const runs = one ? W.habitRuns(log, one).filter(x => x.n > 1).slice(0, 5) : [];
+    const row = (cls, name, share, value, extra, c, onclick) => { const bar = h('i'); bar.style.width = share * 100 + '%'; const e = h(onclick ? 'button' : 'div', { class: 'hs-row ' + cls, type: onclick ? 'button' : null, onclick }, h('span', { text: name }), h('div', { class: 'hs-track' }, bar), h('b', { text: value }), h('small', {}, extra)); e.style.setProperty('--c', `var(--${c})`); return e; };
+    const compare = one
+      ? card('', L.runs, runs.length ? runs.map(x => row('', `${short(x.from)} – ${x.to >= W.addDays(today, -1) ? L.now : short(x.to)}`, x.n / runs[0].n, L.days(x.n), null, one.color)) : h('p', { class: 'note', text: L.noRuns }))
+      : card('', L.byHabit, [...r.habits].sort((a, b) => (W.rateOf(b.now) ?? -1) - (W.rateOf(a.now) ?? -1)).map(x => row('', x.x.name, W.rateOf(x.now) || 0, L.pct(W.rateOf(x.now)), delta(x.now, x.prev), x.x.color, () => choose(x.x.id))));
+    const table = h('details', { class: 'hs-t' }, h('summary', { text: L.table }), h('table', {}, h('thead', {}, h('tr', {}, [L.colPeriod, L.colDone, L.colRate].map(t => h('th', { scope: 'col', text: t })))),
+      h('tbody', {}, [...r.weeks.map(w => [L.week(short(w.from)), w]), ...r.weekdays.map((t, i) => [L.weekdaysLong[i], t]), ...(one ? [] : r.habits.map(x => [x.x.name, x.now]))].map(([n, t]) => h('tr', {}, h('th', { scope: 'row', text: n }), h('td', { text: t.days ? `${t.done}/${t.days}` : '–' }), h('td', { text: L.pct(W.rateOf(t)) }))))));
+    root.replaceChildren(...[filters, kpis, h('div', { class: 'hs-g' }, card('hs-wide', L.byWeek, statBars(L.byWeek, weekItems, color, Math.ceil(weeks / 8))), advice(shown), card('', L.byDay, statBars(L.byDay, dayItems, color)), compare),
+      one ? card('', L.year, heat(one)) : null, table].filter(Boolean));
+  };
+  draw();
+  openModal(L.title, [root], [h('button', { class: 'btn main', type: 'button', onclick: closeLayer }, S.close)]);
+  layer.el.classList.add('hs-layer');
+  layer.onClose = () => { hideTip(); if (inner === id || tiles.has(id) && start) enterTile(id); };
+  root.querySelector('.hs-f [aria-pressed="true"]').focus();
+}
+
 /* ═════════════ habits: one check a day, a year at a glance ═════════════ */
 MODULES.habits.render = (body, ctx) => {
   const it = ctx.it, id = it.id, L = S.hb, root = h('div', { class: 'hb' });
@@ -1656,6 +1746,7 @@ MODULES.habits.render = (body, ctx) => {
   };
   root.addEventListener('keydown', e => {
     const c = cards[pos]; if (!c || e.target !== c.btn || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'KeyS') { e.preventDefault(); openHabitStats(id, c.x.id); return; }
     const dir = DIRS[e.code]; if (!dir) return;
     e.preventDefault();
     if (dir === 'u' || dir === 'd') { const n = clamp(pos + (dir === 'd' ? 1 : -1), 0, cards.length - 1); if (n !== pos) { cards[n].btn.focus(); cards[n].btn.scrollIntoView({ block: 'nearest' }); } }
@@ -1683,6 +1774,7 @@ MODULES.habits.render = (body, ctx) => {
   const ro = globalThis.ResizeObserver ? new ResizeObserver(([e]) => { const { width: w, height: hh } = e.contentRect; if (Math.abs(w - size.w) > 1 || Math.abs(hh - size.h) > 1) { size = { w, h: hh }; if (cards.length) draw(); } }) : null;
   if (ro) ro.observe(root);
   return {
+    extra: () => data().habits.length ? [{ label: L.stat.menu, hint: '', run: () => openHabitStats(id) }] : [],      // more entries for the tile menu and the command bar
     refresh: draw, configure, destroy: () => { if (ro) ro.disconnect(); hideTip(); },
     tick: () => { const d = W.dayKey(new Date()); if (d !== day) { day = d; back = 0; draw(); } },
     enter: () => { const b = cards.length ? cards[pos].btn : root.querySelector('.chip'); if (!b) return false; inner = id; b.focus(); if (cards.length) cards[pos].cursor(); },
@@ -2883,7 +2975,8 @@ function commands() {
     add(S.cmdDeleteTile, 'X', () => removeTile(focusId));
     add(S.cmdDuplicateTile, '', () => duplicateTile(focusId));
     add(S.cmdResetSize, '', () => resetTileSize(focusId));
-    const fr = tiles.get(focusId); if (fr && fr.api.configure) add(S.cmdConfigureTile, '', () => fr.api.configure());
+    const fr = tiles.get(focusId); if (fr && fr.api.extra) for (const x of fr.api.extra()) add(x.label, x.hint, x.run);
+    if (fr && fr.api.configure) add(S.cmdConfigureTile, '', () => fr.api.configure());
     add(S.moveTileCmd, '', () => openPalette(S.moveTileTo('')));
     state.ws.forEach((w, i) => { if (i !== state.active) add(S.moveTileTo(w.name || String(i + 1)), i < 9 ? `Shift+${i + 1}` : '', () => moveTileToWs(focusId, i), /move/i); });
   }

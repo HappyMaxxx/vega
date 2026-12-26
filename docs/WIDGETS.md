@@ -49,6 +49,7 @@ A 9×9 goal sheet (mandala chart), the one Shohei Ohtani filled in as a high-sch
 One check per habit per day, with a commit-graph history.
 - **Shows:** streak, best streak, total, and one square per day (Monday first); the shade is how much of the daily target was reached. Few habits get large squares or a longer history, a small tile gets a single row of recent days.
 - **Marking:** the button marks today, a click on a square changes that day; each click adds one, and past the target it starts again from nothing. From the keyboard: `↑`/`↓` habit, `←`/`→` day, `Space` or `Enter`. Today does not break a streak until it is over.
+- **Statistics:** tile menu → *Statistics*, the command bar, or `S` inside the tile (opens on the current habit). Read-only. Filter by habit and period (8 weeks, 6 months, year). A habit counts from the first day it was marked, and today counts only once it is done. Advice comes from fixed rules in `habitAdvice` (`widgets.js`), at most five at a time and one of each kind; the pattern rules (day of the week, pairs, slipping, growing) need a statistically clear difference, and a test keeps them quiet on random data.
 - **Configure:** name, colour and times a day (1–20) for up to 20 habits. Removing one removes its history, with undo.
 - **Data:** `data[tileId].habits` (`{ id, name, color, target }`) and `data[tileId].log[habitId]['YYYY-MM-DD'] = count`.
 
@@ -307,6 +308,7 @@ Clipboard shelf, an action on the goal map tracked as a habit, system stats (not
 
 **0.8.0**
 - [x] Goal map (9×9 mandala chart: in-place editor, hints and ideas, dates, notes, Ohtani's sheet as an example)
+- [x] Habits: statistics page with charts and advice (0.8.1)
 - [x] Habits (commit-graph history, streaks, several times a day)
 
 **Later (unscheduled)**
@@ -340,6 +342,7 @@ Clipboard shelf, an action on the goal map tracked as a habit, system stats (not
    | `commit()` | before the tile is removed or moved: flush pending input |
    | `destroy()` | when the tile is torn down: clear timers |
    | `enter()` | the user pressed `Enter` on the tile; focus your first control. Return `false` if there is nothing to go inside. |
+   | `extra()` | more entries for the tile menu and the command bar: returns `[{ label, hint, run }]`. |
    | `configure()` | the tile has settings: shows *Configure…* in the tile menu and the command bar. Use `cfgModal()`, the field helpers (`fld`, `mkSel`, `mkChk`, `mkText`), `listEditor()` for add/remove lists and `applyCfg()` to store the result in `it.cfg`. |
 
 3. **Persistence.** Per-tile configuration goes in `it.cfg`. Per-tile data goes in `state.data[it.id]` (it follows the tile through moves and undo). Shared data goes in a top-level key of `state`. Everything is additive: extend `normalize()` in `state.js` with safe defaults and never drop unknown fields.

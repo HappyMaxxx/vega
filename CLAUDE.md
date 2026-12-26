@@ -181,12 +181,16 @@ right before a tab closes are saved, each link's colour picker has its own
 label, and five stale/failing tests are fixed. No new permissions, no
 data-model changes.
 
-0.8.0 is not yet committed: two new widgets, Goal map (`goals`, a 9×9
+0.8.0 shipped (commit `202acd8`): two new widgets, Goal map (`goals`, a 9×9
 mandala chart) and Habits (`habits`). Pure logic is in `widgets.js`
 (`goal*`, `habit*`), the shared hint card is `showTip`/`hideTip` and the
 colour dots are `huePicker` in `app.js`. User content lives in
 `state.data[tileId]`, not in `cfg`. No new permissions.
-`zip/vega-0.8.0.zip` is built.
+
+0.8.1 is not yet committed: the Habits statistics page
+(`openHabitStats`, `statBars` in `app.js`; `habitReport`, `habitAdvice` in
+`widgets.js`) and a generic `extra()` widget hook for tile-menu entries.
+No new permissions, no data-model changes. `zip/vega-0.8.1.zip` is built.
 
 Next up, per `docs/WIDGETS.md`'s Planned section / Checklist (unscheduled,
 pick based on what the user asks for next): more outage sources, GitHub

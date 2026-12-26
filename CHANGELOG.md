@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1
+
+### Added
+- **Habits: a statistics page.** Tile menu (`…`) → *Statistics*, the command bar, or `S` inside the tile. Completion, streaks and perfect days for the last 8 weeks, 6 months or year, compared with the period before; completion week by week and by day of the week; habits side by side; and, for one habit, its longest streaks and the whole year on one map. Every chart can be read with the mouse, with the arrow keys, or as a table.
+- **What stands out:** short advice worked out on your device from your own marks: a streak to keep today, a record within reach, a habit that is slipping or growing, a hard day of the week, a target set too high, two habits that go together. Patterns are shown only when chance alone is unlikely to explain them.
+
 ## 0.8.0
 
 Two new widgets. No new permissions; existing data is untouched.

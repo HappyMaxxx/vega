@@ -61,7 +61,9 @@ The **goal map** is the 9×9 sheet Shohei Ohtani filled in at sixteen: one goal 
   <img src="docs/img/goal-map-editor.png" alt="Editing the goal map" width="49%">
 </p>
 
-**Habits** is a check a day with a commit-graph history: pick a colour, tick today, keep the streak. Both live only in your browser.
+**Habits** is a check a day with a commit-graph history: pick a colour, tick today, keep the streak. Its statistics page (tile menu → *Statistics*) shows trends, your hardest day of the week and simple advice. Both live only in your browser.
+
+<p align="center"><img src="docs/img/habit-stats.png" alt="Habit statistics" width="80%"></p>
 
 ## Install
 
@@ -102,7 +104,7 @@ Shortcuts are matched by physical key (`event.code`), so they work with any keyb
 | `,` | Settings |
 | `?` | Keyboard shortcuts |
 
-Inside a tile: **notes** `Enter` puts the caret in the text; **tasks** `↓`/`↑` or `j`/`k` move, `Space` ticks, `x` removes, `i` types a new one; **links** arrows or `h j k l` move to the nearest link, `Enter` opens it, `Ctrl+Enter` opens a new tab; **goal map** arrows or `h j k l` walk the cells, `Space` changes an action's status, `Enter` opens the editor (there: arrows move, typing writes, `Enter` goes to the next cell, `Delete` clears); **habits** `↑`/`↓` pick a habit, `←`/`→` pick a day, `Space` marks it.
+Inside a tile: **notes** `Enter` puts the caret in the text; **tasks** `↓`/`↑` or `j`/`k` move, `Space` ticks, `x` removes, `i` types a new one; **links** arrows or `h j k l` move to the nearest link, `Enter` opens it, `Ctrl+Enter` opens a new tab; **goal map** arrows or `h j k l` walk the cells, `Space` changes an action's status, `Enter` opens the editor (there: arrows move, typing writes, `Enter` goes to the next cell, `Delete` clears); **habits** `↑`/`↓` pick a habit, `←`/`→` pick a day, `Space` marks it, `S` opens the statistics.
 
 ## Power outage schedule (Ukraine)
 
