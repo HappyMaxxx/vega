@@ -337,6 +337,7 @@ Clipboard shelf, an action on the goal map tracked as a habit, system stats (not
 - [x] GitHub: reviews, own pull requests with their state, issues, notifications (0.11.0)
 - [x] Welcome screen and ready-made boards (`STARTERS` in `widgets.js`) (0.12.0)
 - [x] The interface in six languages (`locales/`) (0.13.0)
+- [x] System notifications with no tab open (`background.js`) (0.14.0)
 - [x] Habits: statistics page with charts and advice (0.8.1)
 - [x] Habits (commit-graph history, streaks, several times a day)
 

@@ -2137,10 +2137,13 @@ function openHabitStats(id, start) {
 const N = VEGA.notices;
 let bellSig = '', bellList = [];
 // Work the list out again and bring everything that shows it up to date: after every save, once a minute, and after a sync.
+// Is the user looking at this page? A new tab in Firefox leaves the focus in the address bar, so a page just opened counts too.
+const inFront = () => document.visibilityState === 'visible' && (document.hasFocus() || performance.now() < 6e4);
 function syncBell() {
   bellList = W.notices(state, new Date(), N.events(), N.github());
   const sig = JSON.stringify(bellList), fresh = bellList.filter(n => n.fresh).length, b = $('#bell');
   for (const r of tiles.values()) if (r.api.links) r.api.links();       // a habit marked anywhere moves its goal
+  N.mirror(isExt ? api : null, state, bellList, inFront());
   if (sig === bellSig && b.firstChild) return;
   bellSig = sig;
   const more = fresh > +(b.dataset.n || 0);
@@ -2166,6 +2169,7 @@ function clearNotices(list, again) {
 // 'week', 'week:<monday>' or 'tile:<id>:<habit id or goal cell>': also what the toolbar popup sends.
 function goTo(to) {
   const [what, id, ref] = to.split(':');
+  if (what === 'list') return openBell();
   if (what === 'week') return openReview(W.parseLocal(id, '') ? id : undefined);
   if (what === 'task') return openTask(id);
   if (what === 'tasks') { const all = state.ws.flatMap(w => w.items), t = all.find(x => x.type === 'tasks') || all.find(x => x.type === 'board'); if (t) goTo(`tile:${t.id}:`); return; }
@@ -3828,6 +3832,10 @@ function openSettings() {
   });
 
   const nc = W.notifyCfg(s.notify), nf = Object.fromEntries([...W.NOTIFY_KINDS, 'badge'].map(k => [k, mkChk(nc[k])]));
+  // system notifications: the browser is asked at the moment the box is ticked, and may have taken the permission back since
+  const sysPerm = { permissions: ['notifications'] }; nf.system = mkChk(nc.system);
+  if (isExt && nc.system) api.permissions.contains(sysPerm).then(ok => { if (!ok) nf.system.checked = false; }).catch(() => {});
+  nf.system.addEventListener('change', () => { if (nf.system.checked && isExt) api.permissions.request(sysPerm).catch(() => false).then(ok => { if (!ok) { nf.system.checked = false; toast(S.permsDenied); } }); });
   const nfHour = mkSel(S.setNotifyHour, Array.from({ length: 24 }, (_, i) => [i, pad(i) + ':00']), nc.hour);
 
   const apply = () => {
@@ -3839,7 +3847,7 @@ function openSettings() {
     s.bgFit = fit.value; s.bgSharpen = sharpen.checked;
     s.focusPage = focusBox.checked; s.focusForget = focusBox.checked && forgetBox.checked;
     if (!state.timer.running) state.timer.remaining = timerLen(state.timer.mode);
-    const done = () => { committed = true; if (newLang()) { s.lang = lang.value; flush(); location.reload(); return; } flush(); applyBg(); closeLayer(); renderAll(); syncBell(); toast(S.saved); };
+    const done = () => { committed = true; if (newLang()) { s.lang = lang.value; flush(); syncBell(); location.reload(); return; } flush(); applyBg(); closeLayer(); renderAll(); syncBell(); toast(S.saved); };
     if (pendingFile) {
       VEGA.bgstore.put('bg', pendingFile, { name: pendingFile.name, type: pendingFile.type, size: pendingFile.size })
         .then(() => { s.bgLocal = true; if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); done(); })
@@ -3862,7 +3870,7 @@ function openSettings() {
     h('label', { class: 'fr' }, h('span', { text: S.setBgFit }), fit),
     h('label', { class: 'fr' }, h('span', { text: S.setBgSharpen }), h('span', { class: 'row' }, sharpen)),
     bgInfo,
-    h('h3', { id: 'set-notify', text: S.setNotify }), W.NOTIFY_KINDS.map(k => chkRow(S.notifyKinds[k], nf[k])), fld(S.setNotifyHour, nfHour), h('div', { class: 'note', text: S.notifyHourNote }), isExt ? chkRow(S.setBadge, nf.badge) : null,
+    h('h3', { id: 'set-notify', text: S.setNotify }), W.NOTIFY_KINDS.map(k => chkRow(S.notifyKinds[k], nf[k])), fld(S.setNotifyHour, nfHour), h('div', { class: 'note', text: S.notifyHourNote }), isExt ? [chkRow(S.setBadge, nf.badge), chkRow(S.setSystem, nf.system), h('div', { class: 'note', text: S.setSystemNote })] : null,
     isExt ? h('h3', { text: S.setNewTab }) : null,
     isExt ? h('label', { class: 'fr' }, h('span', { text: S.setFocusPage }), h('span', { class: 'row' }, focusBox)) : null,
     isExt ? h('label', { class: 'fr' }, h('span', { text: S.setFocusForget }), h('span', { class: 'row' }, forgetBox)) : null,
@@ -4002,6 +4010,7 @@ document.addEventListener('keydown', e => {
 /* ═════════════ the toolbar popup and Preferences reuse an open VEGA tab instead of opening another ═════════════ */
 if (isExt && api.runtime.onMessage) {
   api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg && msg.type === 'vega:here') { if (inFront()) sendResponse({ here: true }); return undefined; }
     if (!msg || !['vega:open-settings', 'vega:focus', 'vega:go'].includes(msg.type)) return undefined;
     if (msg.visibleOnly && document.visibilityState !== 'visible') return undefined;   // let the visible tab answer
     if (msg.type === 'vega:open-settings') openSettings();

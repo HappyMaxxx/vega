@@ -995,7 +995,7 @@ describe('release', () => {
     assert.equal(manifest.manifest_version, 3);
     const [a, b] = manifest.version.split('.').map(Number);
     assert.ok(a > 0 || b >= 3, `version ${manifest.version} must be at least 0.3.0`);
-    assert.equal(manifest.permissions, undefined, 'no new required permissions');
+    assert.deepEqual(manifest.permissions, ['alarms'], 'no other required permissions: alarms cannot be optional in Firefox and shows no prompt');
   });
 
   test('manifest icons exist and are PNGs of the declared size', () => {
@@ -1037,6 +1037,11 @@ describe('release', () => {
       if (!f.isFile() || f.name.startsWith('.') || dev.has(f.name) || f.name.endsWith('.zip')) continue;
       assert.ok(shipped.has(f.name), `${f.name} is in the repo root but nothing loads it: it would be missing from (or pointless in) the release zip`);
     }
+  });
+
+  test('the description is translated and fits the stores', () => {
+    const dirs = fs.readdirSync(path.join(ROOT, '_locales')).sort(); assert.deepEqual(dirs, ['de', 'en', 'es', 'fr', 'pt_BR', 'uk']); assert.equal(manifest.default_locale, 'en'); assert.equal(manifest.description, '__MSG_description__');
+    for (const d of dirs) { const m = JSON.parse(read(`_locales/${d}/messages.json`)).description.message; assert.ok(m.length > 20 && m.length <= 132, d); }
   });
 
   test('toolbar popup and options entry point are wired to existing pages', () => {
@@ -3032,5 +3037,64 @@ describe('languages', () => {
   test('the time in words, and Ukrainian plurals', () => {
     const say = (l, h, m) => W.timeWords(h, m, table(l).ck.say); assert.deepEqual([say('uk', 8, 30), say('es', 9, 40), say('de', 9, 25), say('fr', 11, 45), say('pt', 23, 55)], ['пів на дев’яту', 'las diez menos veinte', 'fünf vor halb zehn', 'midi moins le quart', 'cinco para a meia-noite']);
     const u = table('uk'); assert.deepEqual([1, 3, 5, 11, 21, 22].map(n => u.hb.span(n, 'day')), ['1 день', '3 дні', '5 днів', '11 днів', '21 день', '22 дні']); assert.equal(Object.keys(u.raions).length, Object.keys(W.RAION_NAMES).length); for (const o of W.OBLASTS) assert.ok(u.places[o.name], o.name);
+  });
+});
+
+/* ───────────── system notifications ───────────── */
+describe('system notifications', () => {
+  const W = require('../widgets.js'), S = require('../strings.js');
+  const at = (h, m = 0, d = 26) => new Date(2026, 11, d, h, m), DAY = '2026-12-26';
+  const board = () => {
+    const s = stateLib.defaults(); s.settings.notify = { system: true, hour: 18 }; s.settings.place = 'SECRET';
+    s.tasks = [{ id: 'a', text: 'Pay', done: false, due: DAY, note: 'SECRET' }, { id: 'b', text: 'SECRET', done: false }, { id: 'c', text: 'SECRET', done: true, due: DAY }];
+    s.ws = [{ id: 'w', name: 'w', items: [{ id: 'h', type: 'habits', x: 0, y: 0, w: 4, h: 4, cfg: {} }, { id: 'g', type: 'goals', x: 4, y: 0, w: 4, h: 4, cfg: {} }, { id: 'n', type: 'notes', x: 8, y: 0, w: 4, h: 4, cfg: {} }] }];
+    s.data = { n: { text: 'SECRET' }, g: { cells: { g: { t: 'Goal', d: DAY, n: 'SECRET' } } }, h: { habits: [{ id: 'r', name: 'Read', target: 1, color: 'green' }], log: { r: { '2026-12-25': 1 } } } }; return s;
+  };
+  // the background script itself, with a browser made of plain objects
+  const start = (now, { granted = true, here = false, tabs = [], rows = {} } = {}) => {
+    const on = {}, ev = k => ({ addListener: f => { on[k] = f; } }), shown = [], out = { on, shown, rows, alarm: null, opened: [] };
+    const D = class extends Date { constructor(...a) { if (a.length) super(...a); else super(out.now); } static now() { return +out.now; } }; out.now = now;
+    const notifications = { create: async (id, o) => { shown.push([id, o.title, o.message]); }, clear() {}, onClicked: ev('click') };
+    const api = { runtime: { id: 'v', getURL: p => 'x/' + p, onMessage: ev('message'), onStartup: ev('startup'), onInstalled: ev('installed'), sendMessage: async m => { if (m.type === 'vega:here') { if (here) return { here }; throw new Error('nobody'); } out.asked = m; return tabs[0]; } },
+      alarms: { create: async (n, o) => { out.alarm = o.when; }, clear: async () => { out.alarm = null; }, onAlarm: ev('alarm') }, permissions: { onAdded: ev('added') }, action: { setBadgeText: ({ text }) => { out.badge = text; } }, tabs: { create: async o => { out.opened.push(o.url); }, update: async () => {} }, windows: { update: async () => {} }, ...(granted ? { notifications } : {}) };
+    const g = { browser: api, Date: D, navigator: { languages: ['en'] } }; g.globalThis = g; const vm = require('node:vm'); vm.createContext(g);
+    const files = JSON.parse(read('manifest.json')).background.scripts; for (const f of files) { if (f === 'background.js') g.VEGA.bgstore = { get: async k => rows[k], put: async (k, b, v) => { rows[k] = plain(v); }, del: async k => { delete rows[k]; } }; vm.runInContext(read(f), g); }
+    out.send = m => new Promise(r => on.message({ type: 'vega:mirror', ...m }, { id: 'v' }, r)); out.ring = async () => { on.alarm({ name: 'vega:notices' }); await new Promise(r => setTimeout(r, 15)); }; return out;
+  };
+  const copy = (s, lang = 'en') => plain(W.mirrorOf(s, {}, null, lang));
+
+  test('the copy gives the same notifications and carries nothing private', () => {
+    const s = board(); for (const h of [9, 19]) assert.deepEqual(plain(W.notices(copy(s), at(h), {}, null)), plain(W.notices(s, at(h), {}, null))); assert.ok(W.notices(s, at(19), {}, null).length >= 3); assert.equal(/SECRET/.test(JSON.stringify(copy(s))), false);
+  });
+  test('the next moment: morning, evening, ten minutes before a meeting', () => {
+    const m = copy(board()); assert.deepEqual([at(3), at(8), at(18), at(23)].map(t => +W.nextNotice(m, t)), [+at(8), +at(18), +at(8, 0, 27), +at(8, 0, 27)]);
+  });
+  test('both ways to start the background load the same files', () => {
+    const b = JSON.parse(read('manifest.json')).background; assert.equal(b.service_worker, 'background.js'); assert.deepEqual([...read('background.js').match(/importScripts\(([^)]+)\)/)[1].matchAll(/'([^']+)'/g)].map(x => x[1]), b.scripts.slice(0, -1)); assert.equal(b.scripts.at(-1), 'background.js');
+  });
+  test('said once, not before the morning, not to someone who is looking at VEGA', async () => {
+    const b = start(at(6)); await b.send({ mirror: copy(board()), shown: false }); assert.deepEqual(b.shown.map(x => x[1]), [S.nt.on[0]]); assert.equal(b.alarm, +at(8));
+    b.now = at(8); await b.ring(); assert.deepEqual(b.shown.slice(1).map(x => x[1]).sort(), ['Goal', 'Pay']); await b.ring(); assert.equal(b.shown.length, 3); assert.equal(b.alarm, +at(18));
+    b.now = at(18); await b.ring(); assert.deepEqual(b.shown[3].slice(1), W.notices(board(), at(18), {}, null).filter(n => n.kind === 'open').map(n => S.nt.text.open(n))[0]); assert.equal(b.badge, '3');
+    const c = start(at(9), { here: true }); await c.send({ mirror: copy(board()), shown: true }); assert.equal(c.shown.length, 1); c.now = at(18); await c.ring(); assert.equal(c.shown.length, 1);
+  });
+  test('a pile ends with one line; the language is the one of the page; off forgets everything', async () => {
+    const s = board(); for (let i = 0; i < 4; i++) s.data.g.cells['a' + i] = { t: 'Area ' + i, d: DAY }; const b = start(at(9)); await b.send({ mirror: copy(s, 'uk'), shown: false }); assert.equal(b.shown.length, 4); assert.match(b.shown[3][1], /^Ще 4 сповіщення$/); assert.match(b.shown[3][0], /^list\n/);
+    await b.send({ mirror: null }); assert.deepEqual([b.alarm, b.rows], [null, {}]); await b.ring(); assert.equal(b.shown.length, 4);
+  });
+  test('a click opens the right place, in an open tab if there is one', async () => {
+    const wait = () => new Promise(r => setTimeout(r, 10)), b = start(at(9)); b.on.click('task:a\ntask:x'); await wait(); assert.deepEqual(b.opened, ['x/index.html?go=task%3Aa']);
+    const c = start(at(9), { tabs: [{ tabId: 3, windowId: 1 }] }); c.on.click('list\nhello'); await wait(); assert.deepEqual([c.opened, c.asked.to], [[], 'list']);
+  });
+  test('without the permission nothing is shown and nothing counts as told', async () => { const b = start(at(9), { granted: false }); await b.send({ mirror: copy(board()), shown: false }); assert.deepEqual([b.shown, b.rows.notify.pushed], [[], {}]); });
+  test('Settings asks for the permission when the box is ticked, and the page hands over the copy', async () => {
+    for (const ok of [true, false]) {
+      const asked = [], sent = [], a = await boot(board(), w => { w.localStorage.clear(); w.browser = { runtime: { id: 'v', getURL: p => p, onMessage: { addListener() {} }, sendMessage: async m => { sent.push(m); } }, permissions: { contains: async () => false, request: async p => { asked.push(...p.permissions); return ok; } }, tabs: { getCurrent: async () => null } }; });
+      try {
+        await new Promise(r => setTimeout(r, 10)); assert.ok(sent.some(m => m.type === 'vega:mirror' && m.mirror)); a.key('Comma'); await new Promise(r => setTimeout(r, 5));
+        const box = [...a.w.document.querySelectorAll('.mbox label')].find(l => l.textContent.includes(S.setSystem)).querySelector('input'); assert.equal(box.checked, false, 'the browser no longer allows it'); box.click(); await new Promise(r => setTimeout(r, 5)); assert.deepEqual(asked, ['notifications']); assert.equal(box.checked, ok);
+        [...a.w.document.querySelectorAll('.mf .btn')].find(b => b.textContent === S.save).click(); await new Promise(r => setTimeout(r, 10)); assert.equal(a.saved().settings.notify.system, ok); assert.equal(!!sent.at(-1).mirror, ok);
+      } finally { await a.close(); }
+    }
   });
 });

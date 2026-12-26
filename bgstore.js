@@ -1,5 +1,6 @@
 /* Local wallpaper storage. Large files do not fit in localStorage (~5 MB), so a chosen image or video
-   lives in IndexedDB (database "vega"). Only the background uses it; everything else stays in localStorage. */
+   lives in IndexedDB (database "vega"). Besides the wallpaper it holds only the copy background.js makes
+   system notifications from; everything else stays in localStorage. */
 (function (g) {
 'use strict';
 const DB = 'vega', STORE = 'files';

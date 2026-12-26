@@ -20,7 +20,7 @@ function icon(name) {
 }
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (tag === 'button') e.type = 'button'; return e; }
 
-const words = n => L.text[n.kind]({ ...n, name: n.x && n.x.name });
+const words = (n, l = L) => l.text[n.kind]({ ...n, name: n.x && n.x.name });
 // Where "open" leads, as text: it also travels in a message or an address when the popup asks a tab to go there.
 const target = n => n.kind === 'task' ? 'task:' + n.ref : n.kind === 'tasks' ? 'tasks' : n.kind === 'week' ? 'week:' + n.monday : `tile:${n.tile}:${n.own || n.key || ''}`;
 const canMark = n => ['must', 'risk', 'task'].includes(n.kind) || (n.kind === 'open' && n.one);
@@ -87,7 +87,29 @@ function mark(state, n, today) {
 const events = () => { try { return JSON.parse(localStorage.getItem('hud.cal')) || {}; } catch { return {}; } };
 // What the page last heard from GitHub; read only.
 const github = () => { try { return JSON.parse(localStorage.getItem('hud.gh')); } catch { return null; } };
-// The number on the toolbar button. It is set by whatever VEGA page is open, so it costs no permission and no background script.
+// Go to VEGA from the popup or a system notification. Ask open pages first, those in front before the others, so that no
+// second tab appears; pages answer with their own tab id, which works without the "tabs" permission.
+async function ask(api, type, to) {
+  for (const visibleOnly of [true, false]) {
+    try { const r = await api.runtime.sendMessage({ type, visibleOnly, to }); if (r && r.tabId != null) return r; } catch { /* nobody is listening */ }
+  }
+  return null;
+}
+async function go(api, type, query, to) {
+  const r = await ask(api, type, to);
+  if (r) { try { await api.tabs.update(r.tabId, { active: true }); if (r.windowId != null) await api.windows.update(r.windowId, { focused: true }); } catch { /* ignore */ } }
+  else await api.tabs.create({ url: api.runtime.getURL('index.html') + query });
+}
+// Hand the background what system notifications need (see background.js), only when it changed or what is due did.
+let sent = '';
+function mirror(api, state, list, shown) {
+  if (!api || !api.runtime || !api.runtime.id) return;
+  const on = W.notifyCfg(state.settings && state.settings.notify).system, m = on ? W.mirrorOf(state, events(), github(), S.lang) : null, sig = on ? JSON.stringify([m, list.map(n => n.id)]) : '';
+  if (sig === sent) return;
+  sent = sig;
+  try { const p = api.runtime.sendMessage({ type: 'vega:mirror', mirror: m, shown }); if (p && p.catch) p.catch(() => { sent = null; }); } catch { sent = null; }
+}
+// The number on the toolbar button, set by whatever VEGA page is open and by the background when system notifications are on.
 let shown = null;
 function badge(api, n) {
   const a = api && api.action, text = n ? String(n) : '';
@@ -99,5 +121,5 @@ function badge(api, n) {
     if (text && css('--hot').startsWith('#')) { quiet(a.setBadgeBackgroundColor({ color: css('--hot') })); if (a.setBadgeTextColor && css('--on-hot').startsWith('#')) quiet(a.setBadgeTextColor({ color: css('--on-hot') })); }
   } catch { /* the badge is a nicety */ }
 }
-g.VEGA.notices = { icon, words, target, list, rowOf, focusRow, habits, bump, mark, events, github, badge };
+g.VEGA.notices = { icon, words, target, list, rowOf, focusRow, habits, bump, mark, events, github, badge, go, mirror };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -198,6 +198,8 @@ VEGA collects nothing. Data stays in your browser. The ambient sounds widget str
 | `https://api.kudyletyt.com/*` | optional | The air-raid alerts widget, optional live drone/missile tracks (unofficial, see above). Asked only if you turn it on. |
 | `tabs`, `bookmarks`, `history` | optional | Searching them from the command bar, or browsing bookmarks in a Bookmarks tile (same bundled permission either way). Asked when you enable either. |
 | `*://*/*` | optional | The RSS reader and the calendar. A feed's address is whatever you paste in, so this is declared to make per-feed requests possible at all — but only the specific site of each feed you actually add is ever asked for or granted, one host at a time, the same way the rates and outages widgets ask for their own fixed hosts. |
+| `alarms` | yes | Waking VEGA for system notifications at the right time. Gives no access to data; used only while they are on. |
+| `notifications` | optional | System notifications with no VEGA tab open. Asked when you turn them on in Settings. |
 | `sessions` | optional | Hiding the helper tab of "Focus the page" from recently closed tabs. Asked when you enable it. |
 
 Where data lives:
@@ -211,7 +213,7 @@ Where data lives:
 | `localStorage` `hud.cal` | Events of the calendars you connected, this month and the next two (15 minutes) |
 | `localStorage` `hud.gh.token` | Your GitHub token, if you added one. Never exported |
 | `localStorage` `hud.gh` | What GitHub last answered (5 minutes) |
-| IndexedDB `vega` | A local wallpaper file, if you chose one |
+| IndexedDB `vega` | A local wallpaper file, if you chose one. While system notifications are on, also a copy of the open tasks with dates, habits, goals, countdowns, calendar events and GitHub items they are made of |
 
 Wallpaper files are not part of exports. Move between browsers with **Settings → Export**, then **Import** in the other browser.
 
@@ -250,12 +252,15 @@ npm test      # grid engine, data migration, moves and undo, keyboard modes, the
 | `lang.js` | Words of other languages understood in typed input, pure data |
 | `widgets.js` | Settings, formatting and estimates for the 0.5+ widgets, pure functions |
 | `app.js` | Widgets, command bar, hotkeys, rendering |
+| `background.js` | System notifications while no VEGA tab is open |
+| `_locales/` | The translated description for the add-on list and the stores |
 | `popup.*`, `options.*` | Toolbar menu and the add-ons Preferences entry |
 | `icons/` | Extension icons |
 | `docs/` | [Widget reference](docs/WIDGETS.md) and README images |
+| `store/` | Store listing: texts and screenshots (not shipped) |
 | `tests/` | Smoke tests and a saved 0.1.0 data fixture (dev only) |
 
-When you build a release zip, include the files the extension loads (everything above except `docs/`, `tests/`, `node_modules/` and `package*.json`) with `manifest.json` at the zip root.
+When you build a release zip, include the files the extension loads (everything above except `docs/`, `store/`, `tests/`, `node_modules/` and `package*.json`) with `manifest.json` at the zip root.
 
 Design rules: vanilla HTML/CSS/JS only, no inline scripts, hotkeys by `event.code`, all colours from theme tokens, data changes are additive and backward compatible. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -273,6 +278,7 @@ See the checklist in [docs/WIDGETS.md](docs/WIDGETS.md#checklist) and the [chang
 - **0.11** GitHub: reviews, your pull requests, your issues, with notifications (shipped).
 - **0.12** Welcome screen with ready-made boards, checked in Firefox, faster start (shipped).
 - **0.13** The interface in six languages (shipped).
+- **0.14** System notifications (shipped).
 - **Next** 1.0; live target positions for air-raid alerts, once a source permits reuse.
 - **Ideas** a radio/music player, recorded sound loops.
 - **Later** Google Calendar/Tasks through sign-in, Jira panel, optional AI in the command bar (your own key, stored locally), browser sync, packaging scripts, config export/import as a shareable code (your whole setup — workspaces, tile layout, widget settings — packed into one string someone else can paste in to reproduce it exactly, the way CS2 shares a settings/config string).

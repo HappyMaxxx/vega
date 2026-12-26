@@ -255,7 +255,7 @@ const S = {
   focusNote: 'Works by re-opening the new tab once, so it may flicker briefly. Hotkeys then work immediately.',
   popupOpen: 'Open VEGA', popupSettings: 'Settings',
   setNotify: 'Notifications', notifyKinds: { calendar: 'Calendar events, 10 minutes before', tasks: 'Tasks due today or late', github: 'GitHub: reviews and your pull requests', habits: 'Habits still open', goals: 'Dates on the goal map', week: 'Weekly review', wins: 'Streak milestones', events: 'Countdowns, today and tomorrow' },
-  setNotifyHour: 'Evening starts at', notifyHourNote: 'Habits you have not done yet are mentioned from this hour on.', setBadge: 'Number on the toolbar button',
+  setNotifyHour: 'Evening starts at', notifyHourNote: 'Habits you have not done yet are mentioned from this hour on.', setSystem: 'System notifications, even with no VEGA tab open', setSystemNote: 'Nothing but calendar events before 8:00. Calendars and GitHub are read only while a VEGA tab is open, so news from them can be late.', setBadge: 'Number on the toolbar button',
   setTheme: 'Theme', setAccent: 'Accent colour', accentAuto: 'Theme colour', accentReset: 'Reset accent',
   // widget settings (shared)
   cf: {
@@ -443,7 +443,7 @@ const S = {
   // notifications
   nt: {
     title: 'Notifications', today: 'Today', bell: (n) => n ? `Notifications, ${n} new (N)` : 'Notifications (N)', none: 'All clear. Nothing needs you right now.', free: 'Nothing planned for today.',
-    mark: 'Done', markHint: 'Mark it done (D)', clear: 'Clear', clearHint: 'Clear (X)', clearAll: 'Clear all', cleared: 'Notifications cleared', settings: 'Notification settings', start: 'Tasks, events, habits and goal dates show up here when they need you.',
+    mark: 'Done', markHint: 'Mark it done (D)', clear: 'Clear', clearHint: 'Clear (X)', clearAll: 'Clear all', more: (n) => n === 1 ? 'One more notification' : `${n} more notifications`, on: ['System notifications are on', 'They will look like this. Click one to open it in VEGA.'], cleared: 'Notifications cleared', settings: 'Notification settings', start: 'Tasks, events, habits and goal dates show up here when they need you.',
     text: {
       must: (f) => [f.name, `${f.got} of ${f.plan} this week. ${f.need === 1 ? 'Today is the last chance' : `${f.need} to go, ${f.left} days left`}, so today counts.`],
       risk: (f) => [`Keep the streak: ${f.name}`, `${f.n} ${f.unit}s in a row, and today is still open.`],
@@ -514,7 +514,8 @@ const over = (base, more) => { const out = { ...base }; for (const k of Object.k
 V.langs = { en: 'English', ...Object.fromEntries(Object.keys(locales).map(l => [l, locales[l].name])) };
 V.browserLang = (typeof navigator === 'undefined' ? [] : navigator.languages || [navigator.language]).map(l => String(l).slice(0, 2).toLowerCase()).find(has) || 'en';
 const lang = has(V.savedLang) ? V.savedLang : V.browserLang;
-V.S = lang === 'en' ? S : over(S, locales[lang].strings());
+V.stringsFor = l => l === 'en' || !locales[l] ? S : over(S, locales[l].strings());
+V.S = V.stringsFor(lang);
 if (typeof document !== 'undefined' && document.documentElement) document.documentElement.lang = V.S.lang;
 if (typeof module !== 'undefined' && module.exports) module.exports = S;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

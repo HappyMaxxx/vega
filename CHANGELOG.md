@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.0
+
+### Added
+- **System notifications**, also when no VEGA tab is open: meetings ten minutes ahead, tasks and goals that are due, habits still open in the evening, streaks. Turn them on in *Settings → Notifications*. Each thing is said once, nothing but meetings before 8:00, and what you already see in VEGA is not repeated. A click opens the right place.
+- The description in the browser's add-on list is translated.
+
+### Permissions
+- `notifications`, optional: asked when you turn system notifications on.
+- `alarms`, required, because Firefox does not allow it to be optional: wakes VEGA at the right time. No access to any data, and browsers show no prompt for it.
+
+Chrome 121 or newer is needed now.
+
 ## 0.13.0
 
 ### Added

@@ -6,26 +6,7 @@
   const api = globalThis.browser ?? globalThis.chrome;
   const S = globalThis.VEGA.S;
 
-  // Ask open VEGA pages to act. Pages that are visible (the active tab of a window) answer first.
-  async function ask(type, to) {
-    for (const visibleOnly of [true, false]) {
-      try {
-        const r = await api.runtime.sendMessage({ type, visibleOnly, to });
-        if (r && r.tabId != null) return r;
-      } catch { /* nobody is listening */ }
-    }
-    return null;
-  }
-
-  async function go(type, query, to) {
-    const r = await ask(type, to);
-    if (r) {
-      try { await api.tabs.update(r.tabId, { active: true }); if (r.windowId != null) await api.windows.update(r.windowId, { focused: true }); } catch { /* ignore */ }
-    } else {
-      await api.tabs.create({ url: api.runtime.getURL('index.html') + query });
-    }
-    window.close();
-  }
+  const go = async (type, query, to) => { await globalThis.VEGA.notices.go(api, type, query, to); window.close(); };
 
   const el = id => document.getElementById(id);
   el('open').textContent = S.popupOpen;
@@ -59,6 +40,7 @@
     if (row >= 0) N.focusRow(board, row);
     else if (held) { const b = [...board.querySelectorAll('.nt-hb')].find(x => x.dataset.id === held); if (b) b.focus(); }
     N.badge(api, W.notifyCfg(s.settings && s.settings.notify).badge ? list.filter(n => n.fresh).length : 0);
+    N.mirror(api, s, list, true);
     return list;
   }
   // a task from anywhere, with the same shorthand as on the board

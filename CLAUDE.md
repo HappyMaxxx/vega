@@ -46,8 +46,9 @@ list of standing constraints, not a replacement for them.
   API values, the keyboard-layout map.
 - Data model is additive-only: extend `normalize()` in `state.js`, never
   drop unknown fields, never change storage keys, never wipe user data.
-- Persistence is `localStorage` only, with one exception: local wallpaper
-  files go in IndexedDB (too large for localStorage).
+- Persistence is `localStorage` only, with two exceptions in IndexedDB: local
+  wallpaper files (too large for localStorage) and the read-only copy the
+  background makes system notifications from.
 - Several tabs share one storage key: never write `state` to storage
   directly, go through `save()` / `flush()` (they merge with what another
   tab stored; `syncIn()` reads it back). Anything created automatically in
@@ -75,6 +76,7 @@ list of standing constraints, not a replacement for them.
 | `ics.js` | **pure** calendar-file parser: repeating events, exceptions, time zones |
 | `lang.js` | words of other languages understood in typed input (`VEGA.words`); the only place for them outside `outage.js`/`geo.js` |
 | `outage.js` | power-outage schedule sources/parsing |
+| `background.js` | system notifications with no tab open (service worker in Chrome, event page in Firefox) |
 | `bgstore.js`, `popup.html/js/css`, `options.html/js` | extension background bits, toolbar popup, options page |
 | `manifest.json` | MV3 manifest — permissions, version |
 | `tests/smoke.js` | the whole test suite (pure-logic tests + jsdom tests + hygiene/contrast/no-personal-data checks) |
@@ -225,16 +227,23 @@ layouts in `STARTERS` in `widgets.js`). `state.fresh` marks a first run and is
 dropped once it is answered. `h()` flattens nested arrays at any depth.
 No new permissions.
 
-0.13.0 is not yet committed: six languages (`locales/`, chosen at the end of
+0.13.0 shipped (commit `b7a262e`): six languages (`locales/`, chosen at the end of
 `strings.js`; `settings.lang`, '' = the browser's, exposed early by
 `theme-boot.js`). Changing it reloads the page. The demo is stored in English and
 named by `nameDemo` only while `state.fresh`; user data is never translated.
 Typed words per language are in `lang.js`. No new permissions.
-`zip/vega-0.13.0.zip` is built.
+
+0.14.0 is not yet committed: system notifications (`background.js`; `mirrorOf`,
+`pushList`, `nextNotice` in `widgets.js`; `mirror`, `go` in `notices.js`). A page or
+the popup hands the background a stripped copy in IndexedDB (row `notify`), never
+notes or tokens. New permissions, agreed with the user: `alarms` (required),
+`notifications` (optional). The file list is in the manifest's `background.scripts`
+(Firefox) and in `importScripts` (Chrome): keep both equal, a test compares them.
+`_locales/` holds only the description. `store/` has the store texts and
+screenshots. `zip/vega-0.14.0.zip` is built.
 
 The user is holding all versions since 0.7.4 back for one big release: keep
-building them, do not push to publish. Next: store screenshots and description,
-then 1.0.
+building them, do not push to publish. Next: 1.0.
 
 Next up, per `docs/WIDGETS.md`'s Planned section / Checklist (unscheduled,
 pick based on what the user asks for next): more outage sources, Google Calendar

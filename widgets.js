@@ -1156,7 +1156,7 @@ function weekReview(board, monday, today) {
 const NOTIFY_KINDS = ['calendar', 'tasks', 'github', 'habits', 'goals', 'events', 'week', 'wins'];
 function notifyCfg(c) {
   c = isObj(c) ? c : {};
-  return { ...Object.fromEntries([...NOTIFY_KINDS, 'badge'].map(k => [k, c[k] !== false])), hour: int(c.hour, 18, 0, 23) };
+  return { ...Object.fromEntries([...NOTIFY_KINDS, 'badge'].map(k => [k, c[k] !== false])), hour: int(c.hour, 18, 0, 23), system: c.system === true };
 }
 const MILESTONES = { day: [7, 14, 30, 50, 100, 200, 365], week: [4, 8, 12, 26, 52] };
 function notices(state, now, cache, gh) {
@@ -1213,6 +1213,28 @@ function notices(state, now, cache, gh) {
   const box = isObj(state) && isObj(state.inbox) ? state.inbox : {}, seen = isObj(box.seen) ? box.seen : {}, gone = isObj(box.gone) ? box.gone : {};
   return out.filter(n => !gone[n.id]).map(n => ({ ...n, fresh: !seen[n.id] })).sort((a, b) => b.weight - a.weight || (a.id < b.id ? -1 : 1));
 }
+/* System notifications (background.js). The background cannot see the page's storage, so it gets the parts notices() reads,
+   and nothing else: no notes, links, places or tokens. */
+const MIRROR_TYPES = ['habits', 'goals', 'countdown', 'calendar', 'github'], MORNING = 8;
+function mirrorOf(state, cache, gh, lang) {
+  const items = (isObj(state) && Array.isArray(state.ws) ? state.ws : []).flatMap(w => isObj(w) && Array.isArray(w.items) ? w.items : []).filter(i => isObj(i) && MIRROR_TYPES.includes(i.type)).map(({ id, type, cfg }) => ({ id, type, cfg }));
+  const data = isObj(state.data) ? state.data : {}, has = t => items.some(i => i.type === t);
+  return { settings: { notify: (isObj(state.settings) && state.settings.notify) || {} }, tasks: (Array.isArray(state.tasks) ? state.tasks : []).filter(t => isObj(t) && !t.done && t.due).map(({ note, ...t }) => t), ws: [{ items }],
+    data: Object.fromEntries(items.filter(i => ['habits', 'goals'].includes(i.type) && data[i.id]).map(i => [i.id, i.type === 'goals' ? { cells: Object.fromEntries(Object.entries(goalCells(data[i.id])).map(([k, { n, ...c }]) => [k, c])) } : data[i.id]])), inbox: isObj(state.inbox) ? state.inbox : {}, cal: has('calendar') && cache ? cache : {}, gh: has('github') && gh ? gh : null, lang };
+}
+// What to announce now. `shown`: a VEGA page is in front of the user, whose bell already says it, so it only counts as told;
+// a meeting is announced either way. Before the morning only meetings are.
+function pushList(mirror, now, pushed, shown) {
+  const list = notices(mirror, now, mirror.cal, mirror.gh), news = list.filter(n => n.fresh && !(pushed || {})[n.id]);
+  const push = news.filter(n => n.kind === 'meet' || (!shown && now.getHours() >= MORNING));
+  return { list, push, hush: shown ? news.filter(n => !push.includes(n)) : [] };
+}
+// The next moment something can become due: ten minutes before a meeting, the morning, the hour evening reminders start.
+function nextNotice(mirror, now) {
+  const cfg = notifyCfg(mirror.settings.notify), at = (d, h) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + d, h).getTime(), times = [at(0, MORNING), at(0, cfg.hour), at(1, MORNING)];
+  if (cfg.calendar) for (const it of mirror.ws[0].items) if (it.type === 'calendar') for (const e of calEvents(calendarCfg(it.cfg).feeds, mirror.cal)) if (!e.all) times.push(e.start - 10 * 6e4);
+  return Math.min(...times.filter(t => t > now.getTime()));
+}
 // The changed `inbox` record: ids marked as 'seen' or 'gone', with entries too old to matter dropped.
 function inboxMark(box, what, ids, today) {
   box = isObj(box) ? box : {};
@@ -1241,7 +1263,7 @@ const out = {
   HABITS_MAX, dayKey, addDays, habitsData, habitCount, habitLevel, habitBump, habitStats, habitWeeks, habitRuns, HABIT_RANGES, habitReport, habitAdvice, rateOf,
   STARTERS, TASK_STATES, TASK_SORTS, taskTag, taskInfo, taskMove, parseDay, parseTask, newTask, tasksCfg, tagged, sortTasks, placeTask, CAL_FEEDS_MAX, calUrl, calendarCfg, calEvents, boardDates, dayAgenda, monthGrid,
   GH_API, GH_QUERY, GH_PARTS, GH_STATES, ghToken, ghParse, ghState, githubCfg, ghView,
-  habitWhen, habitUnit, habitUnits, habitNow, habitDue, dayNo, mondayOf, collect, goalHabits, guessWhen, reviewWeek, weekReview, NOTIFY_KINDS, notifyCfg, notices, inboxMark,
+  habitWhen, habitUnit, habitUnits, habitNow, habitDue, dayNo, mondayOf, collect, goalHabits, guessWhen, reviewWeek, weekReview, NOTIFY_KINDS, notifyCfg, notices, inboxMark, mirrorOf, pushList, nextNotice,
 };
 (g.VEGA = g.VEGA || {}).w = out;
 if (typeof module !== 'undefined' && module.exports) module.exports = out;
