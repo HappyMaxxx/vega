@@ -7,7 +7,7 @@
 **Visual Everyday Grid Assistant**
 
 A keyboard-first tiling start page for Firefox and Chrome.<br>
-Clock, weather, focus timer, tasks, notes, links, world clocks, countdowns, currency and crypto rates and ambient sounds on a grid you rearrange without touching the mouse.
+Goal map, habit tracker, clock, weather, focus timer, tasks, notes, links, world clocks, countdowns, currency and crypto rates and ambient sounds on a grid you rearrange without touching the mouse.
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Manifest V3](https://img.shields.io/badge/manifest-V3-informational)
@@ -52,6 +52,17 @@ A new tab is the page you see a hundred times a day. VEGA makes it calm, fast an
   <img src="docs/img/themes.png" alt="Seven themes" width="100%">
 </p>
 
+## Goal map and habits
+
+The **goal map** is the 9×9 sheet Shohei Ohtani filled in at sixteen: one goal in the middle, eight areas it depends on, and eight small actions for each area. Write straight into the cells, add a date or a note, and watch the map light up as actions get done. Hints and ideas help with the empty cells, and Ohtani's own sheet is there to look at.
+
+<p align="center">
+  <img src="docs/img/goal-map.png" alt="Goal map and habits on the board" width="49%">
+  <img src="docs/img/goal-map-editor.png" alt="Editing the goal map" width="49%">
+</p>
+
+**Habits** is a check a day with a commit-graph history: pick a colour, tick today, keep the streak. Both live only in your browser.
+
 ## Install
 
 **Firefox (from a release).** Download the signed `.xpi` from the [Releases](../../releases) page and open it, or install it from addons.mozilla.org once it is listed there.
@@ -91,7 +102,7 @@ Shortcuts are matched by physical key (`event.code`), so they work with any keyb
 | `,` | Settings |
 | `?` | Keyboard shortcuts |
 
-Inside a tile: **notes** `Enter` puts the caret in the text; **tasks** `↓`/`↑` or `j`/`k` move, `Space` ticks, `x` removes, `i` types a new one; **links** arrows or `h j k l` move to the nearest link, `Enter` opens it, `Ctrl+Enter` opens a new tab.
+Inside a tile: **notes** `Enter` puts the caret in the text; **tasks** `↓`/`↑` or `j`/`k` move, `Space` ticks, `x` removes, `i` types a new one; **links** arrows or `h j k l` move to the nearest link, `Enter` opens it, `Ctrl+Enter` opens a new tab; **goal map** arrows or `h j k l` walk the cells, `Space` changes an action's status, `Enter` opens the editor (there: arrows move, typing writes, `Enter` goes to the next cell, `Delete` clears); **habits** `↑`/`↓` pick a habit, `←`/`→` pick a day, `Space` marks it.
 
 ## Power outage schedule (Ukraine)
 
@@ -216,6 +227,7 @@ See the checklist in [docs/WIDGETS.md](docs/WIDGETS.md#checklist) and the [chang
 - **0.5** Clock styles and alignment, per-tile link settings, world clocks, countdown, currency rates, ambient sounds (shipped).
 - **0.6** Air-raid alerts widget (shipped): a real, animated map of Ukraine's oblasts that zooms to the one(s) you pin, a choice of status source (official alerts.in.ua or kudyletyt.com), raion-level drill-down with kudyletyt.com, a spread-based arrival estimate, a trip planner, and optional live tracks from an independent project.
 - **0.7** Links: each tile now owns its groups outright, with an in-page editor (no more JSON) (shipped). A Daylight widget (sunrise, sunset, day length, offline), a Bookmarks widget, and an RSS reader (feeds merged newest-first, each fetched and cached on its own) (shipped).
+- **0.8** Goal map (a 9×9 mandala chart with an in-place editor, hints and Ohtani's own sheet as an example) and a habit tracker (shipped).
 - **Next** live target positions for air-raid alerts, once a source permits reuse.
 - **Ideas** a radio/music player, recorded sound loops.
 - **Later** GitHub panel (pull requests, reviews, CI), calendar (ICS) and Google Calendar/Tasks, Jira panel and Jira-style tasks with a board view, optional AI in the command bar (your own key, stored locally), browser sync, packaging scripts, English/Ukrainian UI switch, config export/import as a shareable code (your whole setup — workspaces, tile layout, widget settings — packed into one string someone else can paste in to reproduce it exactly, the way CS2 shares a settings/config string).

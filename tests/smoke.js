@@ -2336,7 +2336,7 @@ describe('0.5.0 release hygiene', () => {
   });
   test('every module type has a title, size limits, and a render function', () => {
     for (const t of Object.keys(grid.META)) assert.ok(S.mod[t], 'title for ' + t);
-    for (const t of ['clock', 'worldclock', 'countdown', 'rates', 'ambient', 'daylight', 'bookmarks', 'rss']) assert.ok(new RegExp(`MODULES\\.${t}\\.render`).test(read('app.js')), t);
+    for (const t of ['clock', 'worldclock', 'countdown', 'rates', 'ambient', 'daylight', 'bookmarks', 'rss', 'goals', 'habits']) assert.ok(new RegExp(`MODULES\\.${t}\\.render`).test(read('app.js')), t);
   });
 });
 
@@ -2460,4 +2460,147 @@ describe('several tabs', () => {
     assert.equal(a.w.document.querySelector('#toast').hidden, false);
     assert.ok(a.w.document.querySelector('#toast').textContent.includes(S.timerFocusDone));
   }));
+});
+
+/* ───────────── goal map and habits ───────────── */
+describe('goal map and habits', () => {
+  const Wd = require('../widgets.js');
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const quiet = w => { w.fetch = async () => { throw new Error('offline'); }; };
+  const seed = (type, data, cfg = {}) => { const s = stateLib.defaults(); s.ws = [{ id: 'w', name: 'w', items: [{ id: 't', type, x: 0, y: 0, w: 6, h: 6, cfg }] }]; s.data = data ? { t: data } : {}; return s; };
+  const press = (a, key, code = key) => a.w.document.activeElement.dispatchEvent(new a.w.KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true }));
+  const q = (a, s) => a.w.document.querySelector(s), data = a => a.saved().data.t;
+  const at = (a, key, root = '.gm-ed') => q(a, `${root} [data-k="${key}"]`);
+  const input = (a, el, v) => { el.value = v; el.dispatchEvent(new a.w.Event('input', { bubbles: true })); };
+
+  test('board: 81 squares hold 73 cells, areas appear twice, positions round-trip', () => {
+    const all = []; for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) all.push(Wd.goalKeyAt(r, c));
+    assert.equal(new Set(all).size, 73); assert.deepEqual([...new Set(all)].sort(), [...Wd.GOAL_ORDER].sort());
+    for (const k of Wd.GOAL_ORDER) { assert.equal(Wd.goalKeyAt(...Wd.goalPos(k)), k); assert.equal(all.filter(x => x === k).length, Wd.goalKind(k) === 'area' ? 2 : 1); }
+    assert.equal(Wd.goalKeyAt(1, 1), 'a0'); assert.equal(Wd.goalKeyAt(3, 3), 'a0'); assert.equal(Wd.goalKeyAt(8, 8), 'a7.7');
+  });
+
+  test('cells: unknown fields survive an edit, empty cells are not stored, bad values fall back', () => {
+    const c = Wd.goalSet({ g: { t: 'x', future: 1 } }, 'g', { t: 'y' });
+    assert.deepEqual(c, { g: { t: 'y', future: 1 } });
+    assert.deepEqual(Wd.goalSet({ 'a0.1': { t: 'x' } }, 'a0.1', { t: '' }), {});
+    assert.deepEqual(Wd.goalCell({ g: { t: 5, d: 'soon', s: 'nope', c: 'hot' } }, 'g'), { t: '', n: '', d: '', s: '', c: '' });
+    assert.deepEqual(Wd.goalCells(null), {}); assert.equal(Wd.goalsCfg({ view: 'x' }).view, 'map');
+  });
+
+  test('progress and the next step of the method', () => {
+    let c = {}; const step = () => Wd.goalProgress(c).step;
+    assert.equal(step(), 1); c = Wd.goalSet(c, 'g', { t: 'G' }); assert.equal(step(), 2);
+    for (let a = 0; a < 8; a++) c = Wd.goalSet(c, 'a' + a, { t: 'A' }); assert.equal(step(), 3);
+    c = Wd.goalSet(c, 'a0.0', { t: 'x' }); c = Wd.goalSet(c, 'a0.1', { t: 'y', s: 'doing' }); assert.equal(step(), 4);
+    c = Wd.goalSet(Wd.goalSet(c, 'a0.0', { s: 'done' }), 'a0.1', { s: 'done' }); assert.equal(step(), 5);
+    assert.deepEqual(Wd.goalProgress(c).areas[0], { named: true, total: 2, done: 2, doing: 0 });
+    assert.equal(Wd.dueDays('2026-12-30', new Date(2026, 11, 26, 23, 59)), 4); assert.equal(Wd.dueDays('2026-12-25', new Date(2026, 11, 26, 0, 1)), -1); assert.equal(Wd.dueDays('', new Date()), null);
+    assert.equal(Wd.matchIdeas('My health!', S.gm.ideas).name, 'Health'); assert.equal(Wd.matchIdeas('Speed work', S.gm.ideas), null);
+    assert.equal(S.gm.ohtani.areas.length, 8); for (const l of [...S.gm.ohtani.areas.map(x => x[1]), ...S.gm.ideas.map(i => i.acts)]) assert.equal(l.length, 8);
+  });
+
+  test('habits: bump cycles back to nothing, streak forgives today, weeks start on Monday and survive clock changes', () => {
+    let log = {}; for (const n of [1, 2, 0]) { log = Wd.habitBump(log, 'h', '2026-03-29', 2); assert.equal(Wd.habitCount(log, 'h', '2026-03-29'), n); }
+    assert.equal(Wd.addDays('2026-03-28', 2), '2026-03-30'); assert.equal(Wd.addDays('2026-10-24', 2), '2026-10-26'); assert.equal(Wd.addDays('2027-01-01', -1), '2026-12-31');
+    log = { h: { '2026-12-20': 1, '2026-12-21': 1, '2026-12-22': 1, '2026-12-24': 1, '2026-12-25': 1, junk: 1 } };
+    assert.deepEqual(Wd.habitStats(log, 'h', 1, '2026-12-26'), { streak: 2, best: 3, total: 5 });
+    assert.equal(Wd.habitStats(log, 'h', 1, '2026-12-27').streak, 0);
+    const w = Wd.habitWeeks('2026-12-26', 2); assert.equal(w[0][0], '2026-12-14'); assert.equal(w[1][5], '2026-12-26'); assert.equal(w[1][6], null);
+    assert.deepEqual([0, 1, 3, 7, 8, 9].map(n => Wd.habitLevel(n, 8)), [0, 1, 1, 3, 4, 4]);
+    assert.deepEqual(Wd.habitsData({ habits: [{ id: 'a', name: 'A', color: 'x', target: 99 }, { name: 'no id' }, null] }).habits, [{ id: 'a', name: 'A', color: 'red', target: 20 }]);
+  });
+
+  test('every hue stays readable in every theme: on tints, as a fill and as text (WCAG AA)', () => {
+    const css = read('themes.css'), hex = s => [1, 3, 5].map(i => parseInt(s.substr(i, 2), 16));
+    const lum = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+    const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); }, mix = (a, b, p) => a.map((v, i) => v * p + b[i] * (1 - p));
+    for (const [, name, body] of css.matchAll(/\[data-theme="(\w+)"\] \{([^}]*)\}/g)) {
+      const v = n => hex(body.match(new RegExp(`--${n}: (#\\w{6})`))[1]);
+      const hue = n => n === 'pink' ? mix(v('red'), v('purple'), .45) : n === 'orange' ? mix(v('red'), v('yellow'), .5) : v(n);
+      for (const n of Wd.HUES) {
+        const c = hue(n), sf = v('surface');
+        const pairs = { 'text on a planned action': [v('fg'), mix(c, sf, .17)], 'text on one in progress': [v('hi'), mix(c, sf, .28)], 'text on a finished one': [v('bg'), c], 'area name': [c, v('bg')] };
+        for (const [what, [a, b]] of Object.entries(pairs)) assert.ok(ratio(a, b) >= 4.5, `${name} ${n}: ${what} ${ratio(a, b).toFixed(2)}`);
+      }
+    }
+  });
+
+  test('an empty map invites; the editor opens on the goal, writes in the cell and moves on with Enter', async () => {
+    const a = await boot(seed('goals'), quiet);
+    try {
+      assert.ok(q(a, '.gm.blank .gm-start')); a.key('Enter'); a.w.document.activeElement.click();
+      assert.equal(a.w.document.activeElement.dataset.k, 'g'); assert.match(q(a, '.gm-steps p').textContent, /middle/);
+      press(a, 'Enter'); input(a, q(a, '.gm-in'), 'Win'); assert.ok(q(a, '.gm-in'), 'typing does not disturb the field'); press(a, 'Enter');
+      assert.equal(q(a, '.gm-c.edit').dataset.k, 'a0'); input(a, q(a, '.gm-in'), 'Health'); press(a, 'Escape');
+      assert.ok(q(a, '.gm-ed'), 'Esc leaves the field first'); assert.equal(a.w.document.activeElement.dataset.k, 'a0');
+      assert.deepEqual(data(a).cells, { g: { t: 'Win' }, a0: { t: 'Health' } }, 'and what was typed is kept');
+      assert.equal(a.w.document.querySelectorAll('.gm-ed [data-k="a0"] .gm-x')[0].textContent, 'Health');
+      [...a.w.document.querySelectorAll('.gm-p .btn')].find(b => b.textContent === S.gm.fill).click();
+      assert.equal(a.w.document.activeElement.dataset.k, 'a0.0');
+      const chip = q(a, '.gm-ideas .chip'), idea = chip.textContent; assert.equal(idea, 'Sleep 8 hours'); chip.click();
+      assert.equal(data(a).cells['a0.0'].t, idea); assert.equal(a.w.document.activeElement.dataset.k, 'a0.1');
+      a.w.document.dispatchEvent(new a.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      assert.equal(q(a, '.gm-ed'), null); assert.equal(q(a, '.gm.blank'), null); assert.equal(q(a, '.gm [data-k="g"] .gm-x').textContent, 'Win');
+    } finally { await a.close(); }
+  });
+
+  test('date, note, status and colour are saved; clearing a cell can be undone', async () => {
+    const a = await boot(seed('goals', { cells: { g: { t: 'G' }, a1: { t: 'Skills' }, 'a1.0': { t: 'Practise', extra: 7 } } }), quiet);
+    try {
+      at(a, 'a1.0', '.gm').click();
+      input(a, q(a, '.gm-note'), 'why'); const d = q(a, '.gm-p input[type=date]'); d.value = '2027-01-02'; d.dispatchEvent(new a.w.Event('change'));
+      q(a, '.seg3 .doing').click(); at(a, 'a1.0').focus(); press(a, ' ', 'Space');
+      assert.deepEqual(data(a).cells['a1.0'], { t: 'Practise', extra: 7, n: 'why', d: '2027-01-02', s: 'done' });
+      press(a, 'Delete'); assert.equal(data(a).cells['a1.0'], undefined);
+      q(a, '#toast button').click(); assert.equal(data(a).cells['a1.0'].extra, 7); assert.equal(at(a, 'a1.0').querySelector('.gm-x').textContent, 'Practise');
+      at(a, 'a1').dispatchEvent(new a.w.MouseEvent('mousedown', { bubbles: true }));
+      const hue = q(a, '.hues input[value="blue"]'); hue.checked = true; hue.dispatchEvent(new a.w.Event('change', { bubbles: true })); assert.equal(data(a).cells.a1.c, 'blue');
+    } finally { await a.close(); }
+  });
+
+  test('Ohtani’s map is only a view: nothing of it is ever saved', async () => {
+    const a = await boot(seed('goals', { cells: { g: { t: 'Mine' } } }), quiet);
+    try {
+      at(a, 'g', '.gm').click(); q(a, '.gm-layer .mf .btn').click();
+      assert.equal(at(a, 'a6').querySelector('.gm-x').textContent, 'Luck'); assert.equal(/null/.test(q(a, '.gm-s').textContent), false);
+      for (const [k, c] of [['Enter'], ['Delete'], [' ', 'Space'], ['x', 'KeyX']]) press(a, k, c);
+      assert.equal(q(a, '.gm-in'), null); press(a, 'Escape');
+      assert.equal(at(a, 'g').querySelector('.gm-x').textContent, 'Mine'); assert.deepEqual(data(a).cells, { g: { t: 'Mine' } });
+    } finally { await a.close(); }
+  });
+
+  test('on the tile: hint card with mouse and keyboard, Space changes status, arrows walk the board', async () => {
+    const a = await boot(seed('goals', { cells: { g: { t: 'G' }, a1: { t: 'Skills' }, 'a1.6': { t: 'Practise', n: 'every day' } } }), quiet);
+    try {
+      const over = new a.w.Event('pointerover', { bubbles: true }); at(a, 'a1.6', '.gm').dispatchEvent(over);
+      assert.match(q(a, '.tip').textContent, /Skills · action 7 of 8.*Practise.*To do.*every day/);
+      a.key('Enter'); assert.equal(a.w.document.activeElement.dataset.k, 'g'); assert.match(q(a, '.tip').textContent, /The goal/);
+      press(a, 'ArrowUp'); press(a, 'k', 'KeyK'); assert.equal(a.w.document.activeElement.dataset.k, 'a1.6'); press(a, ' ', 'Space');
+      assert.equal(data(a).cells['a1.6'].s, 'doing'); assert.match(q(a, '.tip').textContent, /Doing/); assert.equal(a.w.document.activeElement.dataset.k, 'a1.6');
+      a.w.document.dispatchEvent(new a.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); assert.equal(q(a, '.tip'), null);
+    } finally { await a.close(); }
+    const b = await boot(seed('goals', { cells: { g: { t: 'G' } } }, { view: 'areas' }), quiet);
+    try { assert.equal(b.w.document.querySelectorAll('.gm .gm-c').length, 9); } finally { await b.close(); }
+  });
+
+  test('habits: start from an idea, mark today and another day from the keyboard and by mouse', async () => {
+    const a = await boot(seed('habits'), quiet);
+    try {
+      q(a, '.hb .chip').click(); const h0 = data(a).habits[0], today = Wd.dayKey(new a.w.Date()); assert.equal(h0.name, 'Read 10 pages');
+      q(a, '.hb-c').click(); assert.deepEqual(data(a).log[h0.id], { [today]: 1 }); assert.ok(q(a, '.hb-c.on')); assert.match(q(a, '.hb-m').textContent, /1 day/);
+      press(a, 'ArrowLeft'); q(a, '.hb-c').click(); assert.equal(data(a).log[h0.id][Wd.addDays(today, -1)], 1); assert.match(q(a, '.hb-m').textContent, /2 days/);
+      const cell = q(a, `.hb-h [data-d="${Wd.addDays(today, -2)}"]`); cell.click(); assert.equal(data(a).log[h0.id][Wd.addDays(today, -2)], 1); assert.equal(cell.className, 'l4');
+    } finally { await a.close(); }
+  });
+
+  test('habits: removing one in Configure can be undone with its whole history', async () => {
+    const a = await boot(seed('habits', { habits: [{ id: 'a', name: 'A', color: 'red', target: 1 }, { id: 'b', name: 'B', color: 'blue', target: 3 }], log: { a: { '2026-01-01': 1 }, b: { '2026-01-02': 2 } } }), quiet);
+    try {
+      a.key('KeyM'); [...a.w.document.querySelectorAll('.mi')].find(b => b.textContent.startsWith(S.tileConfigure)).click();
+      q(a, '.mbox .led-r > .btn').click(); q(a, '.mbox .mf .btn.main').click();
+      assert.deepEqual(Object.keys(data(a).log), ['b']); assert.equal(a.w.document.querySelectorAll('.hb-k').length, 1);
+      a.key('KeyZ'); assert.deepEqual(data(a).log, { a: { '2026-01-01': 1 }, b: { '2026-01-02': 2 } }); assert.equal(a.w.document.querySelectorAll('.hb-k').length, 2);
+    } finally { await a.close(); }
+  });
 });

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.0
+
+Two new widgets. No new permissions; existing data is untouched.
+
+### Added
+- **Goal map: the 9×9 sheet Shohei Ohtani made famous.** One goal in the middle, eight areas around it, eight small actions for each. Click a cell and write straight into it; `Enter` moves on to the next one. Every cell can have a date and a note, actions have a status (to do, doing, done), and finished ones light up the map in their area's colour. A panel leads you through the method step by step, with a question for every empty cell and ideas you can click. Ohtani's own sheet is built in as a read-only example.
+- **Goal map, on the tile:** point at a cell, or walk the board with the arrow keys, and a hint card shows its text, note, date and progress. `Space` changes the status without opening anything. Show the whole map or only the eight areas.
+- **Habits: a check a day, drawn like a commit graph.** Each habit has its own colour, a streak, and as many weeks of history as fit the tile. Habits can be counted several times a day (glasses of water), and past days can be corrected with a click or from the keyboard.
+
+### Changed
+- Nord's red and purple and Paper's yellow and aqua are a touch stronger, so text on and in these colours stays readable.
+
 ## 0.7.4
 
 ### Fixed

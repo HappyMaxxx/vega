@@ -276,7 +276,7 @@ function buildTile(it) {
 
 let animT = 0;
 function renderAll() {
-  inner = null;
+  inner = null; hideTip();
   // Tiles must not fly in from the corner: suppress transitions until positions are set.
   field.classList.add('no-anim');
   for (const r of tiles.values()) { r.api.destroy && r.api.destroy(); r.el.remove(); }
@@ -1305,6 +1305,387 @@ MODULES.rss.render = (body, ctx) => {
       if (!a) return false;
       a.focus();
     },
+  };
+};
+
+/* ═════════════ hint card: one floating element for every widget that explains its cells ═════════════ */
+let tipEl = null;
+function hideTip() { if (tipEl) { tipEl.remove(); tipEl = null; } }
+function showTip(anchor, color, ...kids) {
+  hideTip();
+  tipEl = h('div', { class: 'tip', 'aria-hidden': 'true' }, kids);     // the cell's own aria-label says the same
+  if (color) tipEl.style.setProperty('--c', `var(--${color})`);
+  document.body.append(tipEl);
+  const a = anchor.getBoundingClientRect(), w = tipEl.offsetWidth, hh = tipEl.offsetHeight;
+  tipEl.style.left = clamp(a.left + a.width / 2 - w / 2, 8, Math.max(8, innerWidth - w - 8)) + 'px';
+  tipEl.style.top = (a.top - hh - 8 >= 8 ? a.top - hh - 8 : Math.min(a.bottom + 8, Math.max(8, innerHeight - hh - 8))) + 'px';
+}
+// Colour choice as a row of dots: native radio buttons, so arrow keys and screen readers work by themselves.
+function huePicker(cur, onPick) {
+  const name = 'hue' + uid();
+  const el = h('div', { class: 'hues', role: 'radiogroup', 'aria-label': S.gm.color }, W.HUES.map(v => {
+    const i = h('input', { type: 'radio', name, value: v, checked: v === cur, title: S.hues[v], 'aria-label': S.hues[v], onchange: () => onPick && onPick(v) });
+    i.style.setProperty('--c', `var(--${v})`);
+    return i;
+  }));
+  return { el, read: () => { const i = el.querySelector('input:checked'); return i ? i.value : cur; } };
+}
+
+/* ═════════════ goal map (the 9×9 sheet Shohei Ohtani made famous) ═════════════ */
+// Ukrainian names for the areas the idea lists know about, so ideas also turn up on a map written in Ukrainian.
+const IDEA_WORDS_UK = { Health: ['здоров', 'тіло', 'спорт', 'фізич'], Skills: ['навич', 'навчан', 'англійськ', 'знання'], Mindset: ['ментал', 'фокус', 'мислен', 'психіч'], People: ['люди', 'сім', 'родин', 'друзі', 'команд', 'стосунк'],
+  Routine: ['рутин', 'дисциплін', 'звичк', 'режим', 'час'], Money: ['гроші', 'фінанс', 'робот', 'кар', 'дохід'], Character: ['характер', 'людян'], Luck: ['удач', 'везін', 'вдач'] };
+const goalIdeas = area => W.matchIdeas(area, S.gm.ideas.map(i => ({ ...i, words: [...i.words, ...(IDEA_WORDS_UK[i.name] || [])] })));
+const goalHint = key => { const l = S.gm.hint[W.goalKind(key)]; return l[key.includes('.') ? +key.split('.')[1] % l.length : 0]; };
+const ohtaniCells = () => Object.fromEntries([['g', { t: S.gm.ohtani.goal }], ...S.gm.ohtani.areas.flatMap(([t, acts], a) => [['a' + a, { t }], ...acts.map((x, n) => [`a${a}.${n}`, { t: x }])])]);
+const dueText = d => S.gm.dueIn(W.dueDays(d, new Date()));
+const dueClass = (c) => { const n = W.dueDays(c.d, new Date()); return c.s === 'done' ? '' : n < 0 ? ' late' : n <= 7 ? ' soon' : ''; };
+const goalWhere = (cells, key) => {
+  const a = W.goalArea(key), kind = W.goalKind(key), name = a >= 0 ? W.goalCell(cells, 'a' + a).t || S.gm.areaN(a + 1) : '';
+  return kind === 'goal' ? S.gm.kind.goal : kind === 'area' ? S.gm.areaN(a + 1) : S.gm.where(name, +key.split('.')[1] + 1);
+};
+const goalMeter = (done, total) => { const m = h('i', { class: 'gm-meter' }, h('i')); m.firstChild.style.width = (total ? done / total * 100 : 0) + '%'; return m; };
+
+// The board itself, shared by the tile and the editor. `rows` are rows of keys; cells are painted in place, so focus survives.
+function goalBoard(view) {
+  const at = [], el = h('div', { class: 'gm-b', role: 'group', 'aria-label': S.gm.board, 'data-view': view });
+  const cell = (key, r, c) => {
+    const e = h('div', { class: 'gm-c', role: 'button', tabindex: '-1', 'data-k': key, 'data-kind': W.goalKind(key) }, h('span', { class: 'gm-x' }), h('i', { class: 'gm-m' }));
+    (at[r] = at[r] || [])[c] = e;
+    return e;
+  };
+  if (view === 'areas') for (let i = 0; i < 9; i++) el.append(cell(W.goalKeyAt(3 + Math.floor(i / 3), 3 + i % 3), Math.floor(i / 3), i % 3));
+  else for (let b = 0; b < 9; b++) {
+    const block = h('div', { class: 'gm-k' + (b === 4 ? ' mid' : '') });
+    for (let i = 0; i < 9; i++) { const r = Math.floor(b / 3) * 3 + Math.floor(i / 3), c = (b % 3) * 3 + i % 3; block.append(cell(W.goalKeyAt(r, c), r, c)); }
+    el.append(block);
+  }
+  const all = at.flat();
+  const paint = (cells, ghost) => {
+    const p = W.goalProgress(cells);
+    for (const e of all) {
+      const key = e.dataset.k, kind = e.dataset.kind, a = W.goalArea(key), c = W.goalCell(cells, key), t = c.t.trim(), ar = p.areas[a];
+      const lit = kind === 'action' ? c.s : kind === 'area' ? (ar.total && ar.done === ar.total ? 'done' : '') : p.total && p.done === p.total ? 'done' : '';
+      e.className = 'gm-c' + (t ? '' : ' nil') + (lit ? ' ' + lit : '') + (e.classList.contains('sel') ? ' sel' : '') + (e.classList.contains('edit') ? ' edit' : '');
+      if (a >= 0) e.style.setProperty('--c', `var(--${W.goalHue(cells, a)})`);
+      e.firstChild.textContent = t || (ghost ? S.gm.empty[kind] : '');
+      e.firstChild.dataset.len = t.length > 34 ? 'l' : t.length > 16 ? 'm' : 's';
+      e.firstChild.style.setProperty('--w', Math.max(1, ...(t || S.gm.empty[kind]).split(/[\s-]+/).map(x => x.length)));   // the longest word limits the type size
+      e.children[1].className = 'gm-m' + (c.d ? ' d' + dueClass(c) : '') + (c.n.trim() ? ' n' : '');
+      if (kind === 'area') { let m = e.querySelector('.gm-meter'); if (m) m.remove(); if (ar.total) e.append(goalMeter(ar.done, ar.total)); }
+      e.setAttribute('aria-label', [goalWhere(cells, key), t || S.gm.empty[kind], kind === 'action' && t ? S.gm.states[c.s] : kind === 'area' && ar.total ? S.gm.progress(ar.done, ar.total) : '', c.d ? S.gm.has.due + ' ' + dueText(c.d) : '', c.n.trim() ? S.gm.has.note : ''].filter(Boolean).join(', '));
+    }
+    return p;
+  };
+  const find = e => { for (let r = 0; r < at.length; r++) { const c = at[r].indexOf(e); if (c >= 0) return [r, c]; } return null; };
+  const step = (e, dir) => { const p = find(e), [dx, dy] = STEP[dir]; return p ? at[clamp(p[0] + dy, 0, at.length - 1)][clamp(p[1] + dx, 0, at.length - 1)] : null; };
+  // the cell for a key; `near` keeps an area in the block the user is already in
+  const cellOf = (key, near) => (near && near.dataset.k === key ? near : null) || (view === 'areas' ? all.find(e => e.dataset.k === key) : at[W.goalPos(key)[0]][W.goalPos(key)[1]]);
+  return { el, all, paint, step, cellOf };
+}
+
+function goalTip(cellEl, cells, overview, keys) {
+  const key = cellEl.dataset.k, kind = W.goalKind(key), c = W.goalCell(cells, key), a = W.goalArea(key), p = W.goalProgress(cells);
+  const acts = kind === 'area' ? W.HUES.map((_, n) => W.goalCell(cells, `a${a}.${n}`)).filter(x => x.t.trim()) : [];
+  const [d, t] = kind === 'goal' ? [p.done, p.total] : kind === 'area' ? [p.areas[a].done, p.areas[a].total] : [0, 0];
+  showTip(cellEl, a >= 0 ? W.goalHue(cells, a) : 'hot',
+    h('div', { class: 'tip-k', text: goalWhere(cells, key) }),
+    c.t.trim() ? h('div', { class: 'tip-t', text: c.t }) : h('div', { class: 'tip-q', text: S.gm.ask[kind] }),
+    c.t.trim() ? null : h('div', { class: 'tip-n', text: goalHint(key) }),
+    (kind === 'action' && c.t.trim()) || c.d ? h('div', { class: 'tip-r' }, kind === 'action' && c.t.trim() ? h('span', { class: 'pill ' + c.s, text: S.gm.states[c.s] }) : null,
+      c.d ? h('span', { class: 'pill' + dueClass(c), text: shortDate(c.d) + ' · ' + dueText(c.d) }) : null) : null,
+    c.n.trim() ? h('div', { class: 'tip-n', text: c.n }) : null,
+    t ? h('div', { class: 'tip-p' }, goalMeter(d, t), h('span', { text: S.gm.progress(d, t) })) : null,
+    overview && acts.length ? h('ul', { class: 'tip-l' }, acts.map(x => h('li', { class: x.s, text: x.t }))) : null,
+    keys ? h('div', { class: 'tip-f', text: c.t.trim() ? S.gm.tipKeys[kind] : S.gm.tipEmpty }) : null);
+}
+const shortDate = d => new Intl.DateTimeFormat(S.locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(W.parseLocal(d, ''));
+
+const goalRead = id => W.goalCells(state.data[id]);
+const goalWrite = (id, cells) => { state.data[id] = { ...state.data[id], cells }; save(); };
+const goalNextState = s => W.GOAL_STATES[(W.GOAL_STATES.indexOf(s) + 1) % W.GOAL_STATES.length];
+
+// The editor: the whole map, large. Click or type to write straight into a cell; the panel holds its date, note and hints.
+// Everything is saved as you go, like a note, so there is nothing to confirm at the end.
+function openGoalEditor(it, ctx, startKey, opts = {}) {
+  const id = it.id, L = S.gm;
+  let cells = goalRead(id), key = startKey || W.GOAL_ORDER.find(k => !W.goalCell(cells, k).t) || 'g', demo = false, inline = null;
+  const board = goalBoard('map'), side = h('aside', { class: 'gm-s' }), root = h('div', { class: 'gm-ed' }, h('div', { class: 'gm-w' }, board.el), side);
+  let cur = board.cellOf(key);
+  const paint = () => { board.paint(cells, !demo); board.el.classList.toggle('demo', demo); mark(); };
+  const mark = () => {
+    const block = cur.parentElement;
+    for (const e of board.all) { e.classList.toggle('sel', e === cur); e.classList.toggle('twin', e !== cur && e.dataset.k === key); e.tabIndex = e === cur ? 0 : -1; }
+    for (const b of board.el.children) b.classList.toggle('act', b === block);
+  };
+  const set = patch => { cells = W.goalSet(cells, key, patch); goalWrite(id, cells); paint(); steps(); };
+  const select = (el, focus = true) => { endInline(); hideTip(); cur = el; key = el.dataset.k; mark(); panel(); if (focus) cur.focus(); };
+  const go = n => { const i = W.GOAL_ORDER.indexOf(key) + n; if (W.GOAL_ORDER[i]) select(board.cellOf(W.GOAL_ORDER[i])); return !!W.GOAL_ORDER[i]; };
+
+  // writing inside the cell
+  function endInline() {
+    if (!inline) return;
+    const { ta, el } = inline; inline = null;
+    ta.remove(); el.classList.remove('edit');
+    paint();
+    const f = side.querySelector('.gm-title'); if (f) f.value = W.goalCell(cells, key).t;
+  }
+  function startInline(all) {
+    if (demo || inline) return;
+    hideTip();
+    const old = W.goalCell(cells, key).t, el = cur;
+    const ta = h('textarea', { class: 'gm-in', maxlength: 90, 'aria-label': L.titleLabel[W.goalKind(key)], spellcheck: 'false' });
+    ta.value = old; inline = { ta, el };
+    el.classList.add('edit'); el.append(ta); ta.focus();
+    if (all) ta.select(); else ta.setSelectionRange(old.length, old.length);
+    ta.addEventListener('input', () => { ta.value = ta.value.replace(/\n+/g, ' '); set({ t: ta.value }); const f = side.querySelector('.gm-title'); if (f) f.value = ta.value; ideas(); });
+    ta.addEventListener('blur', () => endInline());
+    ta.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.isComposing) return;
+      if (e.key === 'Escape') { e.preventDefault(); endInline(); cur.focus(); }
+      else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); endInline(); if (go(e.shiftKey ? -1 : 1)) startInline(true); else cur.focus(); }
+    });
+  }
+  const clear = () => {
+    const was = cells[key], k = key;
+    if (!was) return;
+    cells = { ...cells }; delete cells[k]; goalWrite(id, cells); paint(); panel();
+    pushUndo(() => {
+      if (!state.ws.some(w => w.items.some(i => i.id === id))) return;
+      goalWrite(id, { ...goalRead(id), [k]: was }); cells = goalRead(id);
+      if (root.isConnected) { paint(); panel(); } else refresh('goals');
+    });
+    toast(L.cleared, S.undo, undo, 8000);
+  };
+
+  // the panel
+  const stepBox = h('div', { class: 'gm-steps' }), ideaBox = h('div', { class: 'gm-ideas' }), body = h('div', { class: 'gm-p' });
+  const steps = () => {
+    const p = W.goalProgress(cells), n = p.step;
+    stepBox.replaceChildren(h('ol', {}, L.steps.map((s, i) => h('li', { class: i + 1 < n ? 'ok' : i + 1 === n ? 'now' : '', text: s }))),
+      h('p', { text: n === 1 || n === 5 ? L.stepText[n] : n === 2 ? L.stepText[2](p.named) : n === 3 ? L.stepText[3](p.total) : L.stepText[4](p.done, p.total) }));
+  };
+  const ideas = () => {
+    const kind = W.goalKind(key), a = W.goalArea(key);
+    ideaBox.replaceChildren();
+    if (W.goalCell(cells, key).t.trim() || kind === 'goal') return;
+    const used = new Set(Object.keys(cells).map(k => W.goalCell(cells, k).t.trim().toLowerCase()));
+    const area = kind === 'action' ? goalIdeas(W.goalCell(cells, 'a' + a).t) : null;
+    const list = (kind === 'area' ? L.ideas.map(i => i.name) : area ? area.acts : []).filter(x => !used.has(x.toLowerCase()));
+    if (!list.length) return;
+    ideaBox.append(h('div', { class: 'note', text: kind === 'area' ? L.ideasArea : L.ideasFor(W.goalCell(cells, 'a' + a).t) }),
+      h('div', { class: 'chips' }, list.map(x => h('button', { class: 'chip', type: 'button', onclick: () => { set({ t: x }); if (!go(1)) panel(); } }, x))));
+  };
+  function panel() {
+    const kind = W.goalKind(key), a = W.goalArea(key), c = W.goalCell(cells, key);
+    side.style.setProperty('--c', a >= 0 ? `var(--${W.goalHue(cells, a)})` : 'var(--hot)');
+    const head = h('div', { class: 'gm-h', text: goalWhere(cells, key) });
+    if (demo) {
+      side.replaceChildren(...[h('p', { class: 'gm-about', text: L.ohtani.about }), head, h('div', { class: 'gm-read', text: c.t }), a === 6 ? h('p', { class: 'note', text: L.ohtani.luck }) : null,
+        h('button', { class: 'btn main', type: 'button', onclick: () => toggleDemo() }, L.exampleBack)].filter(Boolean));
+      return;
+    }
+    const title = h('textarea', { class: 'fi gm-title', rows: 2, maxlength: 90, placeholder: L.ask[kind], 'aria-label': L.titleLabel[kind], spellcheck: 'false' });
+    title.value = c.t;
+    title.addEventListener('input', () => { title.value = title.value.replace(/\n+/g, ' '); set({ t: title.value }); ideas(); });
+    title.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); cur.focus(); } });
+    const rel = h('span', { class: 'note', text: c.d ? dueText(c.d) : '' });
+    const date = h('input', { class: 'fi', type: 'date', value: c.d, 'aria-label': L.due, onchange: () => { set({ d: date.value }); rel.textContent = date.value ? dueText(date.value) : ''; } });
+    const note = h('textarea', { class: 'fi gm-note', rows: 4, placeholder: L.notePh, 'aria-label': L.note });
+    note.value = c.n; note.addEventListener('input', () => set({ n: note.value }));
+    const seg = kind === 'action' ? h('div', { class: 'seg3', role: 'group', 'aria-label': L.status }, W.GOAL_STATES.map(s => h('button', { type: 'button', class: s, 'data-s': s, 'aria-pressed': String(c.s === s), onclick: () => status(s) }, L.states[s]))) : null;
+    const hue = kind === 'area' ? huePicker(W.goalHue(cells, a), v => { set({ c: v === W.HUES[a] ? '' : v }); side.style.setProperty('--c', `var(--${v})`); }) : null;
+    const nameF = kind === 'goal' ? mkText(L.tileName, it.cfg.name, S.cf.namePh, 40) : null;
+    const viewF = kind === 'goal' ? mkSel(L.view, W.GOAL_VIEWS.map(v => [v, L.views[v]]), W.goalsCfg(it.cfg).view) : null;
+    const cfg = () => applyCfg(it, ctx, { name: nameF.value.trim(), view: viewF.value === 'map' ? undefined : viewF.value });
+    if (nameF) { nameF.addEventListener('input', cfg); viewF.addEventListener('change', cfg); }
+    body.replaceChildren(...[head, title, c.t.trim() ? null : h('p', { class: 'gm-hint', text: goalHint(key) }), ideaBox, seg,
+      hue ? h('div', { class: 'gm-f' }, h('span', { text: L.color }), hue.el) : null,
+      h('div', { class: 'gm-f' }, h('span', { text: L.due }), date, rel), note,
+      h('div', { class: 'row' }, kind === 'area' ? h('button', { class: 'btn', type: 'button', onclick: () => { const k = W.HUES.map((_, n) => `a${a}.${n}`); select(board.cellOf(k.find(x => !W.goalCell(cells, x).t) || k[0])); } }, L.fill) : null,
+        cells[key] ? h('button', { class: 'btn', type: 'button', onclick: () => { clear(); cur.focus(); } }, L.clear) : null),
+      nameF ? h('div', { class: 'gm-f sep' }, h('span', { text: L.tileName }), nameF) : null, viewF ? h('div', { class: 'gm-f' }, h('span', { text: L.view }), viewF) : null].filter(Boolean));
+    side.replaceChildren(stepBox, body, h('div', { class: 'gm-keys' }, L.keys.map(([k, t]) => h('span', {}, h('kbd', { text: k }), t))));
+    steps(); ideas();
+  }
+  const status = s => { set({ s }); for (const b of side.querySelectorAll('.seg3 button')) b.setAttribute('aria-pressed', String(b.dataset.s === s)); };
+  const exBtn = h('button', { class: 'btn', type: 'button', onclick: () => toggleDemo() }, L.example);
+  const toggleDemo = () => { endInline(); demo = !demo; cells = demo ? ohtaniCells() : goalRead(id); exBtn.textContent = demo ? L.exampleBack : L.example; paint(); panel(); cur.focus(); };
+
+  board.el.addEventListener('mousedown', e => { const c = e.target.closest('.gm-c'); if (!c || (inline && c === inline.el)) return; e.preventDefault(); select(c); });
+  board.el.addEventListener('click', e => { const c = e.target.closest('.gm-c'); if (!c || inline) return; if (c !== cur) select(c); startInline(); });
+  board.el.addEventListener('pointerover', e => { const c = e.target.closest('.gm-c'); if (c && !inline && c !== cur && e.pointerType !== 'touch' && W.goalCell(cells, c.dataset.k).t) goalTip(c, cells, false, false); else hideTip(); });
+  board.el.addEventListener('pointerleave', hideTip);
+  board.el.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || !e.target.classList.contains('gm-c')) return;
+    const dir = e.key.startsWith('Arrow') ? DIRS[e.key] : null;
+    if (dir) { e.preventDefault(); select(board.step(cur, dir)); }
+    else if (demo) { if (e.key === 'Escape') { e.stopPropagation(); toggleDemo(); } }
+    else if (e.key === 'Enter') { e.preventDefault(); startInline(); }
+    else if (e.code === 'Space') { e.preventDefault(); if (W.goalKind(key) === 'action' && W.goalCell(cells, key).t.trim()) status(goalNextState(W.goalCell(cells, key).s)); }
+    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); clear(); }
+    else if (e.key.length === 1) startInline(true);                // the typed letter lands in the new field, in any layout
+  });
+
+  openModal(it.cfg.name || L.title, [root], [exBtn, h('button', { class: 'btn main', type: 'button', onclick: closeLayer }, L.done)]);
+  layer.el.classList.add('gm-layer');
+  layer.onClose = () => { endInline(); hideTip(); if (opts.onClose) opts.onClose(key); };
+  if (opts.demo) toggleDemo(); else { paint(); panel(); cur.focus(); }
+}
+
+MODULES.goals.render = (body, ctx) => {
+  const it = ctx.it, id = it.id, root = h('div', { class: 'gm' });
+  body.append(root);
+  let board = null, legend = h('div', { class: 'gm-lg' }), cur = null, day = W.dayKey(new Date());
+  const cells = () => goalRead(id);
+  const open = (key, byKeyboard, demo) => openGoalEditor(it, ctx, key, { demo, onClose: k => { draw(k); if (byKeyboard) enterTile(id); } });
+  const focus = el => { for (const e of board.all) e.tabIndex = e === el ? 0 : -1; cur = el; el.focus(); };
+  const update = () => {
+    const c = cells(), p = board.paint(c);
+    ctx.setStatus(p.total ? `${p.done}/${p.total}` : '');
+    legend.replaceChildren(h('b', { text: W.goalCell(c, 'g').t || S.gm.empty.goal }), ...p.areas.map((a, i) => {
+      const e = h('div', { class: 'gm-lr' }, h('span', { text: W.goalCell(c, 'a' + i).t || S.gm.areaN(i + 1) }), h('small', { text: a.total ? `${a.done}/${a.total}` : '' }), goalMeter(a.done, a.total));
+      e.style.setProperty('--c', `var(--${W.goalHue(c, i)})`);
+      return e;
+    }));
+  };
+  const draw = key => {
+    hideTip();
+    board = goalBoard(W.goalsCfg(it.cfg).view);
+    const el = board.el, blank = !W.GOAL_ORDER.some(k => W.goalCell(cells(), k).t.trim());
+    cur = board.cellOf(key && (W.goalKind(key) !== 'action' || el.dataset.view === 'map') ? key : 'g');
+    el.addEventListener('click', e => { const c = e.target.closest('.gm-c'); if (c) open(c.dataset.k); });
+    el.addEventListener('pointerover', e => { const c = e.target.closest('.gm-c'); if (c && e.pointerType !== 'touch') goalTip(c, cells(), el.dataset.view === 'areas', false); });
+    el.addEventListener('pointerleave', hideTip);
+    el.addEventListener('focusin', e => { if (inner === id) goalTip(e.target, cells(), el.dataset.view === 'areas', true); });
+    el.addEventListener('focusout', hideTip);
+    el.addEventListener('keydown', e => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const dir = DIRS[e.code], k = cur.dataset.k;
+      if (dir) { e.preventDefault(); focus(board.step(cur, dir)); }
+      else if (e.key === 'Enter') { e.preventDefault(); open(k, true); }
+      else if (e.code === 'Space') {
+        e.preventDefault();
+        const c = W.goalCell(cells(), k);
+        if (W.goalKind(k) === 'action' && c.t.trim()) { goalWrite(id, W.goalSet(cells(), k, { s: goalNextState(c.s) })); update(); goalTip(cur, cells(), false, true); }
+      }
+    });
+    root.classList.toggle('blank', blank);
+    root.replaceChildren(...[el, blank ? h('div', { class: 'gm-start' }, h('p', { text: S.gm.start }), h('div', { class: 'row' }, h('button', { class: 'btn main', type: 'button', onclick: e => open('g', !e.detail) }, S.gm.startBtn), h('button', { class: 'btn', type: 'button', onclick: e => open('g', !e.detail, true) }, S.gm.example))) : legend].filter(Boolean));
+    update();
+  };
+  draw();
+  return {
+    refresh: () => draw(cur && cur.dataset.k), configure: () => open('g'), destroy: hideTip,
+    tick: () => { const d = W.dayKey(new Date()); if (d !== day) { day = d; update(); } },          // "in 3 days" moves on at midnight
+    enter: () => {
+      const b = root.querySelector('.gm-start .btn');
+      if (b) { b.focus(); return; }
+      inner = id;                                                     // before focusing, so the hint card comes up with it
+      focus(cur);
+    },
+  };
+};
+
+/* ═════════════ habits: one check a day, a year at a glance ═════════════ */
+MODULES.habits.render = (body, ctx) => {
+  const it = ctx.it, id = it.id, L = S.hb, root = h('div', { class: 'hb' });
+  body.append(root);
+  let day = W.dayKey(new Date()), size = { w: 0, h: 0 }, cards = [], pos = 0, back = 0;
+  const data = () => W.habitsData(state.data[id]);
+  const write = patch => { state.data[id] = { ...state.data[id], ...patch }; save(); };
+  const nice = k => new Intl.DateTimeFormat(S.locale, { weekday: 'short', day: 'numeric', month: 'short' }).format(W.parseLocal(k, ''));
+  // As many weeks as fit: big squares for a few habits, small ones (or a single row of days) when space is short.
+  const layout = n => {
+    const w = size.w || 320, hh = size.h || 300, most = clamp(Math.floor((w + 10) / 230), 1, n);
+    const freeH = c => { const rows = Math.ceil(n / c); return (hh - 10 * rows) / rows - 64; };       // height left for the squares of one card
+    let cols = 1; while (cols < most && freeH(cols) < 95) cols++;                                       // few columns = a longer history in each
+    const cw = (w - 10 * (cols - 1)) / cols - 22, free = freeH(cols), strip = free < 80;
+    const cell = strip ? 15 : clamp(Math.min(Math.floor(free / 7), Math.floor(cw / 22)) - 3, 9, 20);
+    return { cols, strip, cell, n: Math.max(4, Math.min(strip ? 60 : 53, Math.floor((cw + 3) / (cell + 3)))) };
+  };
+  const tip = (x, k, anchor, kbd) => { const n = W.habitCount(data().log, x.id, k); showTip(anchor, x.color, h('div', { class: 'tip-k', text: x.name }), h('div', { class: 'tip-t', text: nice(k) }), h('div', { class: 'tip-r' }, h('span', { class: 'pill' + (n >= x.target ? ' done' : ''), text: L.tip(n, x.target) })), h('div', { class: 'tip-f', text: kbd ? L.tipKbd : L.tipKeys })); };
+  const status = () => { const { habits, log } = data(); ctx.setStatus(habits.length ? L.today(habits.filter(x => W.habitCount(log, x.id, day) >= x.target).length, habits.length) : ''); };
+  const bump = (card, k) => { write({ log: W.habitBump(data().log, card.x.id, k, card.x.target) }); card.paint(); status(); };
+  const makeCard = (x, lay) => {
+    const btn = h('button', { class: 'hb-c', type: 'button' }), num = h('b'), stats = h('small'), heat = h('div', { class: 'hb-h' + (lay.strip ? ' strip' : ''), 'aria-hidden': 'true' });
+    const el = h('section', { class: 'hb-k' }, h('div', { class: 'hb-t' }, h('div', { class: 'hb-n' }, h('span', { text: x.name, title: x.name }), h('div', { class: 'hb-m' }, num, stats)), btn), heat);
+    el.style.setProperty('--c', `var(--${x.color})`); el.style.setProperty('--s', lay.cell + 'px');
+    const days = lay.strip ? Array.from({ length: lay.n }, (_, i) => W.addDays(day, i - lay.n + 1)) : W.habitWeeks(day, lay.n).flat();
+    const sq = new Map();
+    heat.append(...days.map(k => { const e = h('i', k ? { 'data-d': k } : { class: 'off' }); if (k) sq.set(k, e); return e; }));
+    const card = { x, btn, sq, paint() {
+      const { log } = data(), n = W.habitCount(log, x.id, day), st = W.habitStats(log, x.id, x.target, day);
+      for (const [k, e] of sq) e.className = 'l' + W.habitLevel(W.habitCount(log, x.id, k), x.target) + (k === day ? ' now' : '');
+      btn.classList.toggle('on', n >= x.target);
+      btn.textContent = x.target > 1 && n < x.target ? `${n}/${x.target}` : '✓';
+      num.textContent = st.streak ? L.streak(st.streak) : L.noStreak; num.className = st.streak ? 'on' : '';
+      stats.textContent = st.total ? L.stats(st.best, st.total) : '';
+      card.cursor();
+    }, cursor() {
+      const k = W.addDays(day, -back), own = cards[pos] === card && document.activeElement === btn;
+      for (const e of sq.values()) e.classList.remove('cur');
+      const on = own && back ? k : day; if (own && sq.has(on)) sq.get(on).classList.add('cur');
+      btn.setAttribute('aria-label', L.mark(x.name, nice(on), W.habitCount(data().log, x.id, on), x.target));
+      if (own && inner === id && sq.has(on)) tip(x, on, sq.get(on), true);
+    } };
+    btn.addEventListener('click', () => bump(card, W.addDays(day, document.activeElement === btn ? -back : 0)));
+    btn.addEventListener('focus', () => { if (cards[pos] !== card) back = 0; pos = cards.indexOf(card); card.cursor(); });
+    btn.addEventListener('blur', () => { back = 0; hideTip(); for (const e of sq.values()) e.classList.remove('cur'); });
+    heat.addEventListener('click', e => { const k = e.target.dataset.d; if (k) { bump(card, k); tip(x, k, e.target); } });
+    heat.addEventListener('pointerover', e => { const k = e.target.dataset.d; if (k && e.pointerType !== 'touch') tip(x, k, e.target); else hideTip(); });
+    heat.addEventListener('pointerleave', hideTip);
+    return { card, el };
+  };
+  const draw = () => {
+    hideTip();
+    const { habits } = data();
+    if (!habits.length) {
+      cards = []; status();
+      root.className = 'hb blank';
+      root.replaceChildren(h('p', { text: L.start }), h('div', { class: 'chips' }, L.ideas.map((name, i) => { const b = h('button', { class: 'chip', type: 'button', onclick: () => { write({ habits: [{ id: uid(), name, color: W.HUES[(i * 3 + 4) % 8], target: 1 }] }); draw(); enterTile(id); } }, name); b.style.setProperty('--c', `var(--${W.HUES[(i * 3 + 4) % 8]})`); return b; }), h('button', { class: 'chip', type: 'button', onclick: configure }, L.own)));
+      return;
+    }
+    const held = cards.some(c => c.btn === document.activeElement), lay = layout(habits.length);
+    root.className = 'hb'; root.style.setProperty('--n', lay.cols);
+    const made = habits.map(x => makeCard(x, lay));
+    cards = made.map(m => m.card); pos = clamp(pos, 0, cards.length - 1);
+    root.replaceChildren(...made.map(m => m.el)); cards.forEach(c => c.paint()); status();
+    if (held) cards[pos].btn.focus();
+  };
+  root.addEventListener('keydown', e => {
+    const c = cards[pos]; if (!c || e.target !== c.btn || e.ctrlKey || e.metaKey || e.altKey) return;
+    const dir = DIRS[e.code]; if (!dir) return;
+    e.preventDefault();
+    if (dir === 'u' || dir === 'd') { const n = clamp(pos + (dir === 'd' ? 1 : -1), 0, cards.length - 1); if (n !== pos) { cards[n].btn.focus(); cards[n].btn.scrollIntoView({ block: 'nearest' }); } }
+    else { back = clamp(back + (dir === 'l' ? 1 : -1), 0, c.sq.size - 1); if (!c.sq.has(W.addDays(day, -back))) back--; c.cursor(); }
+  });
+  const configure = () => {
+    const d = data(), name = mkText(S.cf.name, it.cfg.name, S.cf.namePh, 40);
+    const ed = listEditor(d.habits, x => {
+      const n = mkText(L.name, x.name, L.namePh, 60), t = h('input', { class: 'fi hb-num', type: 'number', min: 1, max: 20, value: x.target, 'aria-label': L.target, title: L.target }), hue = huePicker(x.color);
+      return { el: h('div', { class: 'led-f' }, n, hue.el, t), read: () => ({ id: x.id, name: n.value.trim(), color: hue.read(), target: clamp(parseInt(t.value, 10) || 1, 1, 20) }), focus: () => n.focus() };
+    }, () => ({ id: uid(), name: '', color: W.HUES[(ed.read().length * 3 + 4) % 8], target: 1 }), W.HABITS_MAX);
+    cfgModal(MODULES.habits.title, [fld(S.cf.name, name), h('h3', { text: L.habits }), h('div', { class: 'note', text: L.hint }), ed.el], () => {
+      const old = state.data[id], habits = ed.read().filter(x => x.name), gone = d.habits.filter(x => !habits.some(y => y.id === x.id));
+      const log = { ...d.log }; for (const x of gone) delete log[x.id];
+      write({ habits, log }); applyCfg(it, ctx, { name: name.value.trim() });
+      closeLayer(); draw();
+      if (gone.length) {
+        pushUndo(() => { if (!state.ws.some(w => w.items.some(i => i.id === id))) return; state.data[id] = old; save(); renderAll(); });
+        toast(L.removed, S.undo, undo, 8000);
+      }
+    });
+    if (!d.habits.length) ed.add({ id: uid(), name: '', color: W.HUES[4], target: 1 }, true);
+  };
+  draw();
+  const ro = globalThis.ResizeObserver ? new ResizeObserver(([e]) => { const { width: w, height: hh } = e.contentRect; if (Math.abs(w - size.w) > 1 || Math.abs(hh - size.h) > 1) { size = { w, h: hh }; if (cards.length) draw(); } }) : null;
+  if (ro) ro.observe(root);
+  return {
+    refresh: draw, configure, destroy: () => { if (ro) ro.disconnect(); hideTip(); },
+    tick: () => { const d = W.dayKey(new Date()); if (d !== day) { day = d; back = 0; draw(); } },
+    enter: () => { const b = cards.length ? cards[pos].btn : root.querySelector('.chip'); if (!b) return false; inner = id; b.focus(); if (cards.length) cards[pos].cursor(); },
   };
 };
 
@@ -2632,7 +3013,7 @@ async function openPalette(initial) {
 
 /* ═════════════ modals: settings, help ═════════════ */
 function openModal(title, content, footer) {
-  closeLayer();
+  closeLayer(); hideTip();
   const el = h('div', { class: 'layer', onmousedown: e => { if (e.target === el) closeLayer(); } },
     h('div', { class: 'mbox', role: 'dialog', 'aria-label': title },
       h('div', { class: 'mh' }, h('span', { text: title }), h('button', { class: 'mx', onclick: closeLayer, 'aria-label': S.close }, '×')),

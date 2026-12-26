@@ -118,6 +118,10 @@ UI strings, `widgets.js` stays DOM-free).
 every change and report the real result. If they are ever missing, say so
 explicitly — do not claim a test run happened if it didn't.
 
+Look at visual changes in a real browser too: jsdom has no layout, focus
+quirks or container queries. Headless `google-chrome` with a temporary
+profile works here.
+
 ## Releases
 
 See `CONTRIBUTING.md` → Releases for the authoritative steps. Key points:
@@ -171,11 +175,18 @@ picker, to copy a group (with its links) in from any other Links tile
 instead of retyping it by hand. No new permissions, no data-model
 changes.
 
-0.7.4 is not yet committed: open tabs no longer overwrite each other's
+0.7.4 shipped (commit `c840b35`): open tabs no longer overwrite each other's
 data (`merge3` in `state.js`, `flush`/`syncIn` in `app.js`), notes typed
 right before a tab closes are saved, each link's colour picker has its own
 label, and five stale/failing tests are fixed. No new permissions, no
-data-model changes. `zip/vega-0.7.4.zip` is built.
+data-model changes.
+
+0.8.0 is not yet committed: two new widgets, Goal map (`goals`, a 9×9
+mandala chart) and Habits (`habits`). Pure logic is in `widgets.js`
+(`goal*`, `habit*`), the shared hint card is `showTip`/`hideTip` and the
+colour dots are `huePicker` in `app.js`. User content lives in
+`state.data[tileId]`, not in `cfg`. No new permissions.
+`zip/vega-0.8.0.zip` is built.
 
 Next up, per `docs/WIDGETS.md`'s Planned section / Checklist (unscheduled,
 pick based on what the user asks for next): more outage sources, GitHub

@@ -727,6 +727,100 @@ function rssCfg(c) {
   return { name: str(c.name, 40), feeds, limit: int(c.limit, 30, 1, 100) };
 }
 
+/* ───────────── goal map: one goal, 8 areas, 64 actions on a 9×9 board ─────────────
+   Cells are stored by key, never by position: 'g' is the goal, 'a0'..'a7' the areas, 'a0.0'..'a7.7' their actions
+   (numbered in reading order around the centre). An area is drawn twice, next to the goal and in the middle of its
+   own block, but it is one cell. A cell is { t: title, n: note, d: 'YYYY-MM-DD', s: 'doing' | 'done', c: colour }. */
+const HUES = ['red', 'orange', 'yellow', 'pink', 'green', 'purple', 'blue', 'aqua'];
+const GOAL_VIEWS = ['map', 'areas'], GOAL_STATES = ['', 'doing', 'done'];
+const ring = i => i < 4 ? i : i - 1;                                   // 0..8 in a 3×3 block, centre skipped -> 0..7
+const unring = i => i < 4 ? i : i + 1;
+function goalKeyAt(row, col) {
+  const b = Math.floor(row / 3) * 3 + Math.floor(col / 3), i = (row % 3) * 3 + col % 3;
+  if (b === 4) return i === 4 ? 'g' : 'a' + ring(i);
+  return i === 4 ? 'a' + ring(b) : 'a' + ring(b) + '.' + ring(i);
+}
+// Where a key lives on the board; an area is found next to the goal, not in its own block.
+function goalPos(key) {
+  if (key === 'g') return [4, 4];
+  const [a, n] = key.slice(1).split('.').map(Number), b = unring(a);
+  if (n === undefined) return [3 + Math.floor(b / 3), 3 + b % 3];
+  const i = unring(n);
+  return [Math.floor(b / 3) * 3 + Math.floor(i / 3), (b % 3) * 3 + i % 3];
+}
+const GOAL_ORDER = ['g', ...HUES.map((_, a) => 'a' + a), ...HUES.flatMap((_, a) => HUES.map((__, n) => `a${a}.${n}`))];   // the order you fill it in
+const goalArea = key => key === 'g' ? -1 : +key[1];
+const goalKind = key => key === 'g' ? 'goal' : key.includes('.') ? 'action' : 'area';
+const goalCells = data => isObj(data) && isObj(data.cells) ? data.cells : {};
+const goalCell = (cells, key) => {
+  const c = isObj(cells[key]) ? cells[key] : {};
+  return { t: typeof c.t === 'string' ? c.t : '', n: typeof c.n === 'string' ? c.n : '', d: parseLocal(c.d, '') ? c.d : '', s: pick(c.s, GOAL_STATES, ''), c: pick(c.c, HUES, '') };
+};
+const goalHue = (cells, area) => goalCell(cells, 'a' + area).c || HUES[area];
+// A changed copy of the cells. Empty values are not stored, and neither is a cell with nothing left in it.
+function goalSet(cells, key, patch) {
+  const c = { ...(isObj(cells[key]) ? cells[key] : {}), ...patch }, out = { ...cells };
+  for (const k of Object.keys(c)) if (c[k] === '' || c[k] == null) delete c[k];
+  if (Object.keys(c).length) out[key] = c; else delete out[key];
+  return out;
+}
+function goalProgress(cells) {
+  const has = k => !!goalCell(cells, k).t.trim();
+  const areas = HUES.map((_, a) => {
+    const acts = HUES.map((__, n) => `a${a}.${n}`).filter(has);
+    return { named: has('a' + a), total: acts.length, done: acts.filter(k => goalCell(cells, k).s === 'done').length, doing: acts.filter(k => goalCell(cells, k).s === 'doing').length };
+  });
+  const sum = f => areas.reduce((n, a) => n + a[f], 0);
+  const p = { goal: has('g'), named: areas.filter(a => a.named).length, total: sum('total'), done: sum('done'), doing: sum('doing'), areas };
+  // which part of the method comes next: 1 goal, 2 areas, 3 actions, 4 do them, 5 everything is done
+  p.step = !p.goal ? 1 : p.named < 8 ? 2 : p.total && p.done === p.total ? 5 : p.total < 64 && !p.done && !p.doing ? 3 : 4;
+  return p;
+}
+function dueDays(date, now) {
+  const d = parseLocal(date, '');
+  return d ? Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5) : null;
+}
+// The idea list whose name or keywords best fit what the user called an area.
+const matchIdeas = (name, ideas) => {
+  const words = String(name).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return ideas.find(i => words.some(w => i.words.some(k => w === k || (k.length > 3 && w.startsWith(k))))) || null;
+};
+const goalsCfg = c => { c = isObj(c) ? c : {}; return { name: str(c.name, 40), view: pick(c.view, GOAL_VIEWS, 'map') }; };
+
+/* ───────────── habits: a check per day, drawn as a year of small squares ───────────── */
+const HABITS_MAX = 20;
+const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const addDays = (key, n) => { const [y, m, d] = key.split('-').map(Number); return dayKey(new Date(y, m - 1, d + n, 12)); };   // noon: safe across clock changes
+function habitsData(data) {
+  data = isObj(data) ? data : {};
+  const habits = (Array.isArray(data.habits) ? data.habits : []).filter(x => isObj(x) && typeof x.id === 'string' && x.id && str(x.name, 60)).slice(0, HABITS_MAX)
+    .map((x, i) => ({ id: x.id, name: str(x.name, 60), color: pick(x.color, HUES, HUES[i % HUES.length]), target: int(x.target, 1, 1, 20) }));
+  return { habits, log: isObj(data.log) ? data.log : {} };
+}
+const habitCount = (log, id, day) => { const n = isObj(log[id]) ? +log[id][day] : 0; return n > 0 ? Math.floor(n) : 0; };
+const habitLevel = (count, target) => count <= 0 ? 0 : Math.min(4, Math.max(1, Math.floor(count / target * 4)));
+// One more for that day; past the target it starts again from nothing, so a wrong click is undone by clicking on.
+function habitBump(log, id, day, target) {
+  const n = habitCount(log, id, day), days = { ...(isObj(log[id]) ? log[id] : {}) };
+  if (n >= target) delete days[day]; else days[day] = n + 1;
+  return { ...log, [id]: days };
+}
+// Days in a row that reached the target. A day that is not over yet does not break the streak.
+function habitStats(log, id, target, today) {
+  const ok = d => habitCount(log, id, d) >= target;
+  const days = Object.keys(isObj(log[id]) ? log[id] : {}).filter(d => parseLocal(d, '') && ok(d)).sort();
+  let streak = 0, best = 0, run = 0, prev = '';
+  for (let d = ok(today) ? today : addDays(today, -1); ok(d); d = addDays(d, -1)) streak++;
+  for (const d of days) { run = prev && addDays(prev, 1) === d ? run + 1 : 1; best = Math.max(best, run); prev = d; }
+  return { streak, best, total: days.length };
+}
+// Columns of seven days, Monday first, ending with the current week; days still to come are null.
+function habitWeeks(today, weeks) {
+  const [y, m, d] = today.split('-').map(Number), wd = (new Date(y, m - 1, d, 12).getDay() + 6) % 7;
+  const first = addDays(today, -wd - 7 * (weeks - 1));
+  return Array.from({ length: weeks }, (_, w) => Array.from({ length: 7 }, (__, i) => { const k = addDays(first, w * 7 + i); return k > today ? null : k; }));
+}
+
 const out = {
   CLOCK_STYLES, ALIGN_H, ALIGN_V, DATE_FORMATS, WEIGHTS, clockCfg, clockParts, timeWords, bcd, analogAngles, dateText,
   COMMON_ZONES, validZone, zoneLabel, worldCfg, zoneNow, diffText, DEFAULT_ZONES,
@@ -742,6 +836,8 @@ const out = {
   sunTimes, minutesText, daylightCfg,
   flattenBookmarks, searchBookmarks, bookmarksCfg,
   RSS_FEEDS_MAX, parseFeed, feedTitle, mergeFeedItems, rssCfg,
+  HUES, GOAL_VIEWS, GOAL_STATES, GOAL_ORDER, goalKeyAt, goalPos, goalArea, goalKind, goalCells, goalCell, goalHue, goalSet, goalProgress, dueDays, matchIdeas, goalsCfg,
+  HABITS_MAX, dayKey, addDays, habitsData, habitCount, habitLevel, habitBump, habitStats, habitWeeks,
 };
 (g.VEGA = g.VEGA || {}).w = out;
 if (typeof module !== 'undefined' && module.exports) module.exports = out;

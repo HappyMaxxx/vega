@@ -6,7 +6,7 @@ const S = {
   lang: 'en', locale: 'en-GB',
 
   // modules
-  mod: { clock: 'clock', weather: 'weather', timer: 'focus', tasks: 'tasks', notes: 'notes', links: 'links', outage: 'outages', ambient: 'sounds', rates: 'rates', countdown: 'countdown', worldclock: 'world clocks', alerts: 'alerts', daylight: 'daylight', bookmarks: 'bookmarks', rss: 'RSS reader' },
+  mod: { clock: 'clock', weather: 'weather', timer: 'focus', tasks: 'tasks', notes: 'notes', links: 'links', outage: 'outages', ambient: 'sounds', rates: 'rates', countdown: 'countdown', worldclock: 'world clocks', alerts: 'alerts', daylight: 'daylight', bookmarks: 'bookmarks', rss: 'RSS reader', goals: 'goal map', habits: 'habits' },
   addModule: 'Add',
   moduleWord: 'module',
 
@@ -350,6 +350,73 @@ const S = {
     loading: 'Loading…', empty: 'No items yet.', fail: 'Could not load these feeds.', retry: 'Retry',
     count: (n) => n === 1 ? '1 item' : `${n} items`,
     justNow: 'just now', minsAgo: (n) => `${n}m ago`, hoursAgo: (n) => `${n}h ago`, daysAgo: (n) => `${n}d ago`,
+  },
+  hues: { red: 'Red', orange: 'Orange', yellow: 'Yellow', pink: 'Pink', green: 'Green', purple: 'Purple', blue: 'Blue', aqua: 'Aqua' },
+  // goal map
+  gm: {
+    title: 'Goal map', board: 'Goal map, 9 by 9',
+    start: 'One goal. Eight areas. Sixty-four small actions.', startBtn: 'Make your map', example: 'See Ohtani’s map', exampleBack: 'Back to my map', done: 'Done',
+    kind: { goal: 'The goal', area: 'Area', action: 'Action' },
+    where: (area, n) => `${area} · action ${n} of 8`, areaN: (n) => `Area ${n}`,
+    empty: { goal: 'Your goal', area: 'Area', action: 'Action' },
+    titleLabel: { goal: 'Goal', area: 'Area name', action: 'Action' },
+    ask: { goal: 'What do you want most?', area: 'What does the goal depend on?', action: 'What will you actually do?' },
+    // shown for an empty cell; actions rotate through theirs
+    hint: {
+      goal: ['One goal, concrete enough that you will know the day you reach it. Give it a date.'],
+      area: ['Name something the goal depends on. Mix hard skills with the quiet things: health, people, character. Ohtani gave one whole area to luck.'],
+      action: ['Small enough to do this week.', 'Put a number in it: “run 3 × a week”, not “run more”.', 'Tie it to a moment: “after breakfast, 10 pages”.', 'Something nobody can stop you from doing.', 'What would the person who already reached this goal do every day?', 'A thing to stop doing counts too.', 'What have you been putting off here?', 'Something that makes the other seven easier.'],
+    },
+    ideasArea: 'Ideas, click to use', ideasFor: (area) => `Ideas for ${area}`,
+    steps: ['Goal', 'Areas', 'Actions', 'Do it'],
+    stepText: {
+      1: 'Start in the middle: write the one goal.', 2: (n) => `Name the eight areas around it. ${n} of 8 so far.`,
+      3: (n) => `Give each area its small actions. ${n} of 64 so far. You do not need all of them to begin.`,
+      4: (d, t) => `Pick a few and start. ${d} of ${t} done, and every one lights up the map.`, 5: 'Every action is done. Time for a bigger goal?',
+    },
+    status: 'Status', states: { '': 'To do', doing: 'Doing', done: 'Done' },
+    due: 'Date', note: 'Note', notePh: 'Why it matters, how you will do it, what helps…', color: 'Colour', clear: 'Clear this cell', cleared: 'Cell cleared',
+    fill: 'Fill in its actions', tileName: 'Tile name', view: 'On the tile', views: { map: 'Whole map (9 × 9)', areas: 'Areas only (3 × 3)' },
+    dueIn: (n) => n === 0 ? 'today' : n === 1 ? 'tomorrow' : n > 1 ? `in ${n} days` : n === -1 ? '1 day late' : `${-n} days late`,
+    progress: (d, t) => `${d} of ${t} done`, noActions: 'No actions yet',
+    tipKeys: { goal: 'Enter to edit', area: 'Enter to edit', action: 'Enter to edit · Space changes status' }, tipEmpty: 'Empty. Enter or click to fill it in.',
+    keys: [['← ↑ ↓ →', 'move'], ['type', 'write'], ['Enter', 'edit, then next cell'], ['Space', 'status'], ['Del', 'clear']],
+    has: { note: 'has a note', due: 'due' },
+    ideas: [
+      { name: 'Health', words: ['health', 'body', 'fitness', 'sport', 'training', 'energy', 'sleep'], acts: ['Sleep 8 hours', 'Train 3 × a week', 'Walk 8,000 steps', 'Drink 2 litres of water', 'Stretch 10 minutes', 'No screens after 23:00', 'Cook at home 5 × a week', 'Yearly check-up'] },
+      { name: 'Skills', words: ['skill', 'skills', 'learning', 'study', 'craft', 'knowledge', 'english'], acts: ['Practise 30 minutes a day', 'Finish one course', 'Build one small project', 'Ask for feedback weekly', 'Read 10 pages a day', 'Teach it to someone', 'Study one expert closely', 'Keep a mistakes list'] },
+      { name: 'Mindset', words: ['mindset', 'mental', 'mind', 'focus', 'confidence'], acts: ['Write 3 lines every evening', 'Breathe before reacting', 'Meditate 10 minutes', 'One hard thing first', 'Review the week on Sunday', 'Phone in another room', 'Celebrate small wins', 'Do not chase every mood'] },
+      { name: 'People', words: ['people', 'family', 'friends', 'relationships', 'team', 'network'], acts: ['Call a parent weekly', 'Meet a friend 2 × a month', 'Find a mentor', 'Say thank you out loud', 'Listen without the phone', 'Meet one new person a month', 'Help before being asked', 'Remember birthdays'] },
+      { name: 'Routine', words: ['routine', 'discipline', 'time', 'habits', 'planning', 'productivity'], acts: ['Plan tomorrow tonight', 'Up at the same time', 'Two hours of deep work', 'One free evening a week', 'Inbox once a day', 'Tidy desk every evening', 'Say no once a week', 'Friday review'] },
+      { name: 'Money', words: ['money', 'finance', 'finances', 'career', 'income', 'savings'], acts: ['Save 10% of income', 'Track spending weekly', 'Three-month safety fund', 'Cancel unused subscriptions', 'Update the CV', 'Ask for a raise', 'One side project', 'Read one finance book'] },
+      { name: 'Character', words: ['character', 'personality', 'human'], acts: ['Keep every promise', 'Be five minutes early', 'Admit mistakes quickly', 'Be polite to everyone', 'Finish what I start', 'Do not complain today', 'Give credit to others', 'Be someone people trust'] },
+      { name: 'Luck', words: ['luck', 'karma', 'chance'], acts: ['Greet people first', 'Pick up litter', 'Clean my room', 'Take care of my things', 'Read books', 'Think positive', 'Say yes to an invitation', 'Be someone people root for'] },
+    ],
+    // the sheet Ohtani filled in at sixteen; areas in their original places, wording ours
+    ohtani: {
+      about: 'Shohei Ohtani filled in this sheet at sixteen, in his first year of high school. Move around it to read every cell.',
+      luck: 'His most quoted idea: luck is something you work on too, with greetings, litter and a clean room.',
+      goal: 'Drafted first by 8 teams',
+      areas: [
+        ['Body', ['Body care', 'Take supplements', 'Front squat 90 kg', 'Flexibility', 'Rear squat 130 kg', 'Stamina', 'Range of motion', 'Eat: 7 bowls at night, 3 in the morning']],
+        ['Control', ['Better instep', 'Stronger core', 'Keep the axis steady', 'Stable release point', 'Get rid of worry', 'Stronger legs', 'Do not open up early', 'Control my mind']],
+        ['Sharpness', ['Create an angle', 'Hit the ball from above', 'Stronger wrists', 'Stay loose', 'Lead with the lower body', 'Release in front', 'More spin', 'Range of motion']],
+        ['Mental', ['Clear goals and purpose', 'No highs, no lows', 'Cool head, warm heart', 'Strong in a pinch', 'Do not follow the mood', 'No waves', 'Hunger to win', 'Care for teammates']],
+        ['Speed 160 km/h', ['Turn on the axis', 'Stronger legs', 'Gain weight', 'Stronger core', 'Stronger shoulders', 'Range of motion', 'Line-drive catch', 'Pitch more']],
+        ['Character', ['Sensitivity', 'Be loved', 'Plan ahead', 'Thoughtfulness', 'Gratitude', 'Good manners', 'Be trusted', 'Keep going']],
+        ['Luck', ['Greet people', 'Pick up litter', 'Clean my room', 'Treat my gear well', 'Respect the umpires', 'Think positive', 'Be someone people cheer for', 'Read books']],
+        ['Breaking balls', ['More strike pitches', 'Finish the forkball', 'Sharper slider', 'Slow curve, big drop', 'Finisher against lefties', 'Same form as the fastball', 'Strike-to-ball control', 'Picture the depth']],
+      ],
+    },
+  },
+  // habits
+  hb: {
+    start: 'Small things, every day. Pick one to begin.', own: 'Your own…', habits: 'Habits', name: 'Habit', namePh: 'e.g. Read 10 pages', target: 'Times a day', color: 'Colour',
+    hint: 'Times a day: 1 for a simple yes or no, more for things you count, like glasses of water.',
+    ideas: ['Read 10 pages', 'Exercise', 'Drink water', 'Sleep before midnight', 'Learn a language', 'Walk outside'],
+    today: (d, t) => `${d}/${t} today`, streak: (n) => n === 1 ? '1 day' : `${n} days`, noStreak: 'start today',
+    stats: (best, total) => `best ${best} · total ${total}`, mark: (name, day, n, t) => `${name}, ${day}: ${t > 1 ? `${n} of ${t}` : n ? 'done' : 'not done'}`,
+    tip: (n, t) => t > 1 ? `${n} of ${t}` : n ? 'Done' : 'Not done', tipKeys: 'Click to change', tipKbd: '← → other days · Space marks', removed: 'Habit removed',
   },
   setLinkTheme: 'Use theme colours for link dots',
   themes: { gruvbox: 'Gruvbox Material', tokyo: 'Tokyo Night', mocha: 'Catppuccin Mocha', nord: 'Nord', rose: 'Rosé Pine', paper: 'Paper (light)', arc: 'Arc Reactor' },
