@@ -791,10 +791,21 @@ const goalsCfg = c => { c = isObj(c) ? c : {}; return { name: str(c.name, 40), v
 const HABITS_MAX = 20;
 const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const addDays = (key, n) => { const [y, m, d] = key.split('-').map(Number); return dayKey(new Date(y, m - 1, d + n, 12)); };   // noon: safe across clock changes
+// How often: every day unless it has `days` (0 = Monday, only those days) or `per` (that many days a week, any of them).
+function habitWhen(x) {
+  const days = Array.isArray(x.days) ? [...new Set(x.days.filter(d => Number.isInteger(d) && d >= 0 && d < 7))].sort() : [];
+  if (days.length && days.length < 7) return { days };
+  const per = int(x.per, 0, 0, 7);
+  return per > 0 && per < 7 ? { per } : {};
+}
 function habitsData(data) {
   data = isObj(data) ? data : {};
   const habits = (Array.isArray(data.habits) ? data.habits : []).filter(x => isObj(x) && typeof x.id === 'string' && x.id && str(x.name, 60)).slice(0, HABITS_MAX)
-    .map((x, i) => ({ id: x.id, name: str(x.name, 60), color: pick(x.color, HUES, HUES[i % HUES.length]), target: int(x.target, 1, 1, 20) }));
+    .map((x, i) => {
+      const { per, days, goal, ...rest } = x;                          // fields from a newer version travel along
+      return { ...rest, id: x.id, name: str(x.name, 60), color: pick(x.color, HUES, HUES[i % HUES.length]), target: int(x.target, 1, 1, 20), ...habitWhen(x),
+        ...(isObj(goal) && typeof goal.tile === 'string' && GOAL_ORDER.includes(goal.key) ? { goal } : {}) };
+    });
   return { habits, log: isObj(data.log) ? data.log : {} };
 }
 const habitCount = (log, id, day) => { const n = isObj(log[id]) ? +log[id][day] : 0; return n > 0 ? Math.floor(n) : 0; };
@@ -805,50 +816,83 @@ function habitBump(log, id, day, target) {
   if (n >= target) delete days[day]; else days[day] = n + 1;
   return { ...log, [id]: days };
 }
-// Days in a row that reached the target. A day that is not over yet does not break the streak.
-function habitStats(log, id, target, today) {
-  const ok = d => habitCount(log, id, d) >= target;
-  const days = Object.keys(isObj(log[id]) ? log[id] : {}).filter(d => parseLocal(d, '') && ok(d)).sort();
-  let streak = 0, best = 0, run = 0, prev = '';
-  for (let d = ok(today) ? today : addDays(today, -1); ok(d); d = addDays(d, -1)) streak++;
-  for (const d of days) { run = prev && addDays(prev, 1) === d ? run + 1 : 1; best = Math.max(best, run); prev = d; }
-  return { streak, best, total: days.length };
-}
-// Every unbroken run of days, longest first.
-function habitRuns(log, x) {
-  const runs = [];
-  for (const d of Object.keys(isObj(log[x.id]) ? log[x.id] : {}).filter(k => parseLocal(k, '') && habitCount(log, x.id, k) >= x.target).sort()) {
-    const r = runs[runs.length - 1];
-    if (r && addDays(r.to, 1) === d) { r.to = d; r.n++; } else runs.push({ from: d, to: d, n: 1 });
+// Days as whole numbers: much cheaper than building a Date for every square of every year.
+const dayNo = key => { const [y, m, d] = key.split('-').map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
+const dayNames = new Map();
+const noDay = n => { let k = dayNames.get(n); if (!k) dayNames.set(n, k = new Date(n * 864e5).toISOString().slice(0, 10)); return k; };
+const weekdayNo = n => ((n + 3) % 7 + 7) % 7;                            // 0 = Monday
+const weekdayOf = key => weekdayNo(dayNo(key));
+const mondayOf = key => noDay(dayNo(key) - weekdayOf(key));
+const habitDue = (x, n) => !x.days || x.days.includes(weekdayNo(n));      // for habits with fixed days
+const habitUnit = x => x.per ? 'week' : 'day';
+
+// What a habit is judged by, oldest first: each planned day, or each whole week for "n times a week". A unit that can
+// still be saved is `open` and counts for nothing yet. `got` of `of` is its share in every rate.
+function habitUnits(log, x, today) {
+  const start = habitStart(log, x.id), units = [];
+  if (!start) return units;
+  const a = dayNo(start), b = dayNo(today), hit = n => habitCount(log, x.id, noDay(n)) >= x.target;
+  if (!x.per) {
+    for (let n = a; n <= b; n++) if (habitDue(x, n)) { const ok = hit(n), open = !ok && n === b; units.push({ from: noDay(n), to: noDay(n), ok, open, got: ok ? 1 : 0, of: open ? 0 : 1 }); }
+    return units;
   }
-  return runs.sort((a, b) => b.n - a.n || (a.to < b.to ? 1 : -1));
+  for (let m = a - weekdayNo(a); m <= b; m += 7) {
+    const end = m + 6, plan = Math.min(x.per, end - Math.max(m, a) + 1);  // the week it began in asks for no more days than it had
+    let done = 0; for (let n = Math.max(m, a); n <= Math.min(end, b); n++) if (hit(n)) done++;
+    const left = b > end ? 0 : end - b + (hit(b) ? 0 : 1), ok = done >= plan, got = Math.min(done, plan);
+    units.push({ from: noDay(m), to: noDay(end), ok, open: !ok && done + left >= plan, got, of: b > end ? plan : got + Math.max(0, plan - done - left) });
+  }
+  return units;
+}
+// Every unbroken run of days (or of weeks that met the plan), longest first. `live`: still going.
+function habitRuns(log, x, today) {
+  const units = habitUnits(log, x, today).filter(u => !u.open), runs = [];
+  let r = null;
+  for (const u of units) { if (!u.ok) r = null; else if (r) { r.to = u.to; r.n++; } else runs.push(r = { from: u.from, to: u.to, n: 1 }); }
+  if (r) r.live = true;
+  return runs.sort((p, q) => q.n - p.n || (p.to < q.to ? 1 : -1));
+}
+function habitStats(log, x, today) {
+  const runs = habitRuns(log, x, today), live = runs.find(r => r.live), mine = isObj(log[x.id]) ? log[x.id] : {};
+  return { streak: live ? live.n : 0, best: runs.length ? runs[0].n : 0, total: Object.keys(mine).filter(d => parseLocal(d, '') && habitCount(log, x.id, d) >= x.target).length };
+}
+// Where a habit stands today. `got` of `plan`: this week. `due`: worth doing today. `must`: skipping today breaks the plan.
+function habitNow(log, x, today) {
+  const n = dayNo(today), m = n - weekdayNo(n), start = habitStart(log, x.id), first = Math.max(m, start ? dayNo(start) : n);
+  const count = habitCount(log, x.id, today), done = count >= x.target;
+  let got = 0; for (let d = m; d <= n; d++) if ((x.per || habitDue(x, d)) && habitCount(log, x.id, noDay(d)) >= x.target) got++;
+  if (!x.per) { const due = habitDue(x, n); return { count, done, got, plan: x.days ? x.days.length : 7, due: due && !done, must: due && !done, off: !due, need: 0, left: 0 }; }
+  const plan = Math.min(x.per, m + 7 - first), left = m + 6 - n + (done ? 0 : 1), need = Math.max(0, plan - got);
+  return { count, done, got, plan, due: !done && need > 0, must: !done && need > 0 && need === left, off: false, need, left };
 }
 
 /* Statistics. A habit counts from the first day it was ever marked, and today counts only once it is done, so neither
    the time before a habit existed nor a day that is still going on looks like a failure. */
 const habitStart = (log, id) => Object.keys(isObj(log[id]) ? log[id] : {}).filter(d => parseLocal(d, '') && habitCount(log, id, d) > 0).sort()[0] || '';
-const weekdayOf = key => { const [y, m, d] = key.split('-').map(Number); return (new Date(y, m - 1, d, 12).getDay() + 6) % 7; };   // 0 = Monday
 const tally = () => ({ done: 0, days: 0 });
 const addTo = (t, v) => { if (v !== null) { t.days++; t.done += v; } };
 const rateOf = t => t.days ? t.done / t.days : null;
-// (day) => 1 done, 0 missed, null not counted
-function habitJudge(log, x, today) {
-  const start = habitStart(log, x.id);
-  return d => { const ok = habitCount(log, x.id, d) >= x.target; return !start || d < start || d > today || (d === today && !ok) ? null : ok ? 1 : 0; };
-}
+const sumUnits = (units, from, to) => units.reduce((t, u) => u.from >= from && u.from <= to ? { done: t.done + u.got, days: t.days + u.of } : t, tally());
+const plus = (a, b) => ({ done: a.done + b.done, days: a.days + b.days });
+// (day) => 1 done, 0 missed, null not counted. Only for habits with fixed days: "3 times a week" has no missed days.
+const habitJudge = (units, x) => { const m = new Map(x.per ? [] : units.map(u => [u.from, u.of ? u.got : null])); return d => m.has(d) ? m.get(d) : null; };
 const HABIT_RANGES = [8, 26, 52];                                        // weeks
 function habitReport(habits, log, today, weeks) {
-  const judges = habits.map(x => habitJudge(log, x, today)), cols = habitWeeks(today, weeks), from = cols[0][0], before = addDays(from, -7 * weeks);
-  const rep = { from, now: tally(), prev: tally(), perfect: tally(), weekdays: Array.from({ length: 7 }, tally), weeks: cols.map(c => ({ from: c[0], ...tally() })), habits: habits.map(x => ({ x, now: tally(), prev: tally() })) };
-  for (let d = before; d < from; d = addDays(d, 1)) judges.forEach((j, i) => { const v = j(d); addTo(rep.prev, v); addTo(rep.habits[i].prev, v); });
-  cols.forEach((c, w) => c.forEach((d, wd) => {
-    if (!d) return;
-    const vs = judges.map(j => j(d));
-    vs.forEach((v, i) => { addTo(rep.now, v); addTo(rep.weeks[w], v); addTo(rep.weekdays[wd], v); addTo(rep.habits[i].now, v); });
-    const seen = vs.filter(v => v !== null);
-    // today can already be perfect, but never "not perfect yet"
-    if (seen.length && (d !== today || seen.length === habits.length)) addTo(rep.perfect, seen.every(Boolean) ? 1 : 0);
-  }));
+  const cols = habitWeeks(today, weeks), from = cols[0][0], before = addDays(from, -7 * weeks), first = dayNo(from), days = new Map();
+  const rep = { from, now: tally(), prev: tally(), perfect: tally(), weekdays: Array.from({ length: 7 }, tally), weeks: cols.map(c => ({ from: c[0], ...tally() })), habits: [],
+    free: habits.length > 0 && habits.every(x => x.per) };                // free: nothing here is tied to a day, so `weekdays` tells which days were picked
+  const put = (t, u) => { t.done += u.got; t.days += u.of; };
+  for (const x of habits) {
+    const units = habitUnits(log, x, today), now = sumUnits(units, from, today), prev = sumUnits(units, before, addDays(from, -1));
+    rep.habits.push({ x, now, prev }); rep.now = plus(rep.now, now); rep.prev = plus(rep.prev, prev);
+    for (const u of units) if (u.from >= from) {
+      put(rep.weeks[Math.floor((dayNo(u.from) - first) / 7)], u);
+      if (!x.per) { put(rep.weekdays[weekdayOf(u.from)], u); const d = days.get(u.from) || { ok: true, open: false }; d.ok = d.ok && u.ok; d.open = d.open || u.open; days.set(u.from, d); }
+    }
+    const start = habitStart(log, x.id);
+    if (rep.free && start) for (let n = Math.max(first, dayNo(start)); n <= dayNo(today); n++) { const ok = habitCount(log, x.id, noDay(n)) >= x.target; if (ok || n < dayNo(today)) addTo(rep.weekdays[weekdayNo(n)], ok ? 1 : 0); }
+  }
+  for (const d of days.values()) if (!d.open) addTo(rep.perfect, d.ok ? 1 : 0);      // today can already be perfect, but never "not perfect yet"
   return rep;
 }
 // How many standard errors apart two rates are: patterns are only reported when chance is an unlikely explanation.
@@ -860,23 +904,29 @@ function rateGap(a, b) {
 // Advice as plain facts, most urgent first; strings.js turns them into words. One of each kind, for its clearest case.
 function habitAdvice(habits, log, today, max = 5) {
   const found = [], add = (kind, weight, size, facts) => found.push({ kind, weight, size, ...facts });
-  const span = (j, a, b) => { const t = tally(); for (let i = a; i <= b; i++) addTo(t, j(addDays(today, -i))); return t; };
-  const all = tally(), judges = habits.map(x => habitJudge(log, x, today));
+  const all = tally(), units = habits.map(x => habitUnits(log, x, today)), judges = habits.map((x, i) => habitJudge(units[i], x)), t0 = dayNo(today);
+  let known = 0;                                                         // days of history, all habits together
   habits.forEach((x, i) => {
-    const j = judges[i], start = habitStart(log, x.id);
+    const j = judges[i], start = habitStart(log, x.id), unit = habitUnit(x), wk = unit === 'week';
     if (!start) { add('begin', 40, 0, { x }); return; }
-    const st = habitStats(log, x.id, x.target, today), today1 = habitCount(log, x.id, today) >= x.target, t56 = span(j, 0, 55), rate = rateOf(t56) || 0;
-    all.done += t56.done; all.days += t56.days;
-    if (!today1 && st.streak >= 3) add('risk', 90, st.streak, { x, n: st.streak });
-    if (!today1 && j(addDays(today, -1)) === 0 && j(addDays(today, -2)) === 0 && t56.days >= 7 && rate >= .3) add('twice', 80, rate, { x });
-    if (st.streak >= 7 && st.streak === st.best) add('record', 60, st.streak, { x, n: st.streak });
-    else if (st.streak >= 5 && st.best - st.streak <= 3) add('near', 70, st.streak, { x, n: st.best - st.streak + 1, best: st.best });
+    const span = (a, b) => sumUnits(units[i], addDays(today, -b), addDays(today, -a));
+    const st = habitStats(log, x, today), now = habitNow(log, x, today), t56 = span(0, 55), rate = rateOf(t56) || 0, age = t0 - dayNo(start) + (now.done ? 1 : 0);
+    all.done += t56.done; all.days += t56.days; known += Math.min(56, age);
+    if (now.must && st.streak >= (wk ? 2 : 3)) add('risk', 90, st.streak, { x, n: st.streak, unit });
+    const closed = units[i].filter(u => !u.open).slice(-2);
+    if (closed.length === 2 && !closed.some(u => u.ok) && age >= 7 && rate >= .3) add('twice', 80, rate, { x, unit });
+    if (st.streak >= (wk ? 4 : 7) && st.streak === st.best) add('record', 60, st.streak, { x, n: st.streak, unit });
+    else if (st.streak >= (wk ? 3 : 5) && st.best - st.streak <= (wk ? 1 : 3)) add('near', 70, st.streak, { x, n: st.best - st.streak + 1, best: st.best, unit });
     const counts = []; for (let d = 1; d < 56; d++) { const n = habitCount(log, x.id, addDays(today, -d)); if (n) counts.push(n); }
     const usual = counts.sort((a, b) => a - b)[Math.floor(counts.length / 2)];
+    // a daily habit that is really kept a few times every week has the wrong plan, not the wrong person
+    const mon = dayNo(mondayOf(today)), four = [1, 2, 3, 4].map(w => { let n = 0; for (let d = 0; d < 7; d++) if (habitCount(log, x.id, noDay(mon - 7 * w + d)) >= x.target) n++; return n; });
+    const often = Math.round(four.reduce((a, b) => a + b) / 4);
     if (x.target > 1 && counts.length >= 10 && rate < .5 && usual < x.target) add('partial', 75, 1 - rate, { x, usual, target: x.target });
-    else if (t56.days >= 21 && rate < .4) add('low', 72, 1 - rate, { x, rate });
-    else if (t56.days >= 42 && rate >= .9) add('steady', 45, rate, { x, rate });
-    const a = span(j, 0, 13), b = span(j, 14, 41), z = a.days >= 10 && b.days >= 14 ? rateGap(a, b) : 0;
+    else if (!x.per && !x.days && age >= 35 && often >= 2 && often <= 4 && four.every(n => Math.abs(n - often) <= 1)) add('plan', 74, 1 - rate, { x, often });
+    else if (age >= 21 && t56.days >= 8 && rate < .4) add('low', 72, 1 - rate, { x, rate });
+    else if (age >= 42 && t56.days >= 12 && rate >= .9) add('steady', 45, rate, { x, rate });
+    const a = span(0, 13), b = span(14, 41), z = a.days >= 10 && b.days >= 14 ? rateGap(a, b) : 0;
     if (z <= -2) add('drop', 78, -z, { x, now: rateOf(a), was: rateOf(b) });
     if (z >= 2) add('rise', 50, z, { x, now: rateOf(a), was: rateOf(b) });
     const wd = Array.from({ length: 7 }, tally); for (let d = 0; d < 182; d++) { const k = addDays(today, -d); addTo(wd[weekdayOf(k)], j(k)); }
@@ -894,13 +944,119 @@ function habitAdvice(habits, log, today, max = 5) {
   }
   if (habits.length > 6 && all.days >= 60 && rateOf(all) < .5) add('many', 85, 1, { n: habits.length, rate: rateOf(all) });
   const seen = new Set(), out = found.sort((a, b) => b.weight - a.weight || b.size - a.size).filter(f => !seen.has(f.kind) && seen.add(f.kind)).slice(0, max);
-  return out.length ? out : [{ kind: 'quiet', early: all.days < 14 * habits.length }];
+  return out.length ? out : [{ kind: 'quiet', early: known < 14 * habits.length }];
 }
 // Columns of seven days, Monday first, ending with the current week; days still to come are null.
 function habitWeeks(today, weeks) {
   const [y, m, d] = today.split('-').map(Number), wd = (new Date(y, m - 1, d, 12).getDay() + 6) % 7;
   const first = addDays(today, -wd - 7 * (weeks - 1));
   return Array.from({ length: weeks }, (_, w) => Array.from({ length: 7 }, (__, i) => { const k = addDays(first, w * 7 + i); return k > today ? null : k; }));
+}
+
+/* ───────────── everything on the board that has a day to it: goals, habits, countdowns ───────────── */
+// All habits and goal maps of a saved state, whichever workspace they are on. A copied tile keeps its habit ids, so here
+// a habit is known by tile and id together.
+function collect(state) {
+  const out = { habits: [], log: {}, goals: [], events: [] }, data = isObj(state) && isObj(state.data) ? state.data : {};
+  for (const w of isObj(state) && Array.isArray(state.ws) ? state.ws : []) for (const it of isObj(w) && Array.isArray(w.items) ? w.items : []) {
+    if (!isObj(it)) continue;
+    if (it.type === 'habits') { const d = habitsData(data[it.id]); for (const x of d.habits) { const id = it.id + ':' + x.id; out.habits.push({ ...x, id, tile: it.id, own: x.id }); out.log[id] = isObj(d.log[x.id]) ? d.log[x.id] : {}; } }
+    if (it.type === 'goals') out.goals.push({ tile: it.id, cells: goalCells(data[it.id]) });
+    if (it.type === 'countdown') for (const e of countdownCfg(it.cfg).events || []) out.events.push({ tile: it.id, e });
+  }
+  return out;
+}
+// The habits that grew out of one goal map: { cell key: { x, now, st } }.
+function goalHabits(state, tile, today) {
+  const { habits, log } = collect(state), out = {};
+  for (const x of habits) if (x.goal && x.goal.tile === tile && !out[x.goal.key]) out[x.goal.key] = { x, now: habitNow(log, x, today), st: habitStats(log, x, today) };
+  return out;
+}
+// "Train 3 × a week" -> { per: 3 }, "Intervals every Tuesday" -> { days: [1] }. `more` adds patterns for other languages.
+const WEEKDAY_STEMS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map(d => [d]);
+function guessWhen(text, more = {}) {
+  const t = String(text).toLowerCase(), words = t.split(/[^\p{L}\p{N}]+/u);
+  const times = t.match(/(\d)\s*(?:[x×*]|times?|days?)?\s*(?:a|per|\/)\s*week/) || (more.times && t.match(more.times));
+  if (times) return habitWhen({ per: +times[1] });
+  const days = WEEKDAY_STEMS.flatMap((l, i) => [...l, ...((more.days || [])[i] || [])].some(k => words.some(w => w.startsWith(k))) ? [i] : []);
+  if (days.length) return habitWhen({ days });
+  return /\bweekly\b|\b(a|per|every|each) week\b/.test(t) || (more.weekly && more.weekly.test(t)) ? { per: 1 } : {};
+}
+
+// The week that is worth looking back at: this one on a Sunday, otherwise the last full one.
+const reviewWeek = today => weekdayOf(today) === 6 ? mondayOf(today) : addDays(mondayOf(today), -7);
+function weekReview(board, monday, today) {
+  const end = addDays(monday, 6), { habits, log } = board;
+  const rows = habits.map(x => {
+    const units = habitUnits(log, x, today), mine = units.filter(u => u.from >= monday && u.from <= end), start = habitStart(log, x.id);
+    const now = sumUnits(units, monday, end), prev = sumUnits(units, addDays(monday, -7), addDays(monday, -1)), rate = rateOf(now), was = prev.days >= 2 ? rateOf(prev) : null;
+    const cells = Array.from({ length: 7 }, (_, i) => {
+      const d = addDays(monday, i);
+      return !start || d < start || d > today ? '' : habitCount(log, x.id, d) >= x.target ? 'done' : x.per ? 'free' : !habitDue(x, dayNo(d)) ? 'off' : d === today ? 'open' : 'miss';
+    });
+    return { x, now, prev, rate, was, cells, full: mine.length > 0 && mine.every(u => u.ok) };
+  }).filter(r => r.now.days || r.cells.some(Boolean));
+  const up = r => r.was !== null && r.now.days >= 2 && r.rate >= .5 && r.rate - r.was >= .25, down = r => r.was !== null && r.now.days >= 2 && r.was - r.rate >= .25;
+  const wins = rows.filter(r => r.full || up(r)).sort((a, b) => b.rate - a.rate), slips = rows.filter(r => !wins.includes(r) && r.now.days >= 2 && (r.rate < .5 || down(r))).sort((a, b) => a.rate - b.rate);
+  const cells = f => board.goals.flatMap(g => Object.keys(g.cells).filter(k => GOAL_ORDER.includes(k) && goalCell(g.cells, k).t.trim()).map(k => ({ tile: g.tile, key: k, cell: goalCell(g.cells, k), on: g.cells[k].f, hue: k === 'g' ? 'hot' : goalHue(g.cells, goalArea(k)) })).filter(f));
+  return {
+    monday, end, rows, wins, slips, now: rows.reduce((t, r) => plus(t, r.now), tally()), prev: rows.reduce((t, r) => plus(t, r.prev), tally()),
+    finished: cells(c => c.cell.s === 'done' && typeof c.on === 'string' && c.on >= monday && c.on <= end),
+    next: cells(c => c.cell.s !== 'done' && c.cell.d > end && c.cell.d <= addDays(end, 7)).sort((a, b) => a.cell.d < b.cell.d ? -1 : 1),
+    // one thing to change, taken from the advice that asks for a change
+    focus: habitAdvice(habits, log, today, 20).find(f => ['plan', 'partial', 'drop', 'many', 'low', 'weekday', 'twice'].includes(f.kind)) || null,
+  };
+}
+
+/* ───────────── notifications: worked out from the board every time, never stored ─────────────
+   Doing the thing makes its notification go away by itself, everywhere. Only what the user has seen or cleared is kept,
+   by an id that names the thing and its day, so every tab and the toolbar popup agree without talking to each other. */
+const NOTIFY_KINDS = ['habits', 'goals', 'week', 'wins', 'events'];
+function notifyCfg(c) {
+  c = isObj(c) ? c : {};
+  return { ...Object.fromEntries([...NOTIFY_KINDS, 'badge'].map(k => [k, c[k] !== false])), hour: int(c.hour, 18, 0, 23) };
+}
+const MILESTONES = { day: [7, 14, 30, 50, 100, 200, 365], week: [4, 8, 12, 26, 52] };
+function notices(state, now) {
+  const cfg = notifyCfg(isObj(state) && isObj(state.settings) ? state.settings.notify : null), board = collect(state), { habits, log } = board, today = dayKey(now), wd = weekdayOf(today);
+  const evening = now.getHours() >= cfg.hour, out = [], open = [];
+  const add = (kind, weight, key, hue, facts) => out.push({ id: kind + ':' + key, kind, weight, hue, ...facts });
+  for (const x of cfg.habits || cfg.wins ? habits : []) {
+    const n = habitNow(log, x, today), st = habitStats(log, x, today), unit = habitUnit(x);
+    if (cfg.habits && !n.done) {
+      if (x.per) { if (n.must && n.left <= 3) add('must', 90, `${x.id}:${today}`, x.color, { x, need: n.need, left: n.left, got: n.got, plan: n.plan, tile: x.tile, own: x.own }); }
+      else if (evening && n.due) { if (st.streak >= 3) add('risk', 88 + Math.min(1, st.streak / 1000), `${x.id}:${today}`, x.color, { x, n: st.streak, unit, tile: x.tile, own: x.own }); else open.push(x); }
+    }
+    if (cfg.wins && st.streak) {
+      const m = MILESTONES[unit].filter(k => k <= st.streak).pop();
+      if (m && st.streak - m < (x.per ? 1 : 3)) add('win', 40, `${x.id}:${m}:${habitRuns(log, x, today).find(r => r.live).from}`, x.color, { x, n: m, unit, tile: x.tile, own: x.own });
+    }
+  }
+  if (open.length) add('open', 60, today, open.length === 1 ? open[0].color : 'accent', { names: open.map(x => x.name), tile: open[0].tile, own: open[0].own, one: open.length === 1, target: open[0].target });
+  if (cfg.goals) for (const g of board.goals) for (const k of GOAL_ORDER) {
+    const c = goalCell(g.cells, k), n = c.d && c.t.trim() && c.s !== 'done' ? dueDays(c.d, now) : null;
+    if (n === null || n > 3 || n < -14) continue;
+    const kind = n < 0 ? 'late' : n === 0 ? 'today' : 'soon';
+    add(kind, { late: 65, today: 80, soon: 50 }[kind] - n / 100, `${g.tile}:${k}:${c.d}`, k === 'g' ? 'hot' : goalHue(g.cells, goalArea(k)), { text: c.t.trim(), days: n, tile: g.tile, key: k });
+  }
+  if (cfg.events) for (const { tile, e } of board.events) {
+    const c = countdown(e, now);
+    if (c && !c.past && c.days <= 1) add('event', 70 - c.days, `${tile}:${e.name}:${dayKey(c.target)}:${c.days}`, 'accent', { text: e.name, days: c.days, time: e.time || '', tile });
+  }
+  if (cfg.week && (wd === 6 ? evening : wd <= 2)) {
+    const r = weekReview(board, reviewWeek(today), today);
+    if (r.now.days >= 3 || r.finished.length) add('week', 55, r.monday, 'hot', { monday: r.monday, rate: rateOf(r.now), done: r.now.done, of: r.now.days, finished: r.finished.length });
+  }
+  const box = isObj(state) && isObj(state.inbox) ? state.inbox : {}, seen = isObj(box.seen) ? box.seen : {}, gone = isObj(box.gone) ? box.gone : {};
+  return out.filter(n => !gone[n.id]).map(n => ({ ...n, fresh: !seen[n.id] })).sort((a, b) => b.weight - a.weight || (a.id < b.id ? -1 : 1));
+}
+// The changed `inbox` record: ids marked as 'seen' or 'gone', with entries too old to matter dropped.
+function inboxMark(box, what, ids, today) {
+  box = isObj(box) ? box : {};
+  const old = addDays(today, -60), keep = o => Object.fromEntries(Object.entries(isObj(o) ? o : {}).filter(([, d]) => d >= old));
+  const out = { ...box, seen: keep(box.seen), gone: keep(box.gone) };
+  for (const id of ids) out[what][id] = today;
+  return out;
 }
 
 const out = {
@@ -920,6 +1076,7 @@ const out = {
   RSS_FEEDS_MAX, parseFeed, feedTitle, mergeFeedItems, rssCfg,
   HUES, GOAL_VIEWS, GOAL_STATES, GOAL_ORDER, goalKeyAt, goalPos, goalArea, goalKind, goalCells, goalCell, goalHue, goalSet, goalProgress, dueDays, matchIdeas, goalsCfg,
   HABITS_MAX, dayKey, addDays, habitsData, habitCount, habitLevel, habitBump, habitStats, habitWeeks, habitRuns, HABIT_RANGES, habitReport, habitAdvice, rateOf,
+  habitWhen, habitUnit, habitUnits, habitNow, habitDue, dayNo, mondayOf, collect, goalHabits, guessWhen, reviewWeek, weekReview, NOTIFY_KINDS, notifyCfg, notices, inboxMark,
 };
 (g.VEGA = g.VEGA || {}).w = out;
 if (typeof module !== 'undefined' && module.exports) module.exports = out;

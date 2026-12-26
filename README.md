@@ -65,6 +65,11 @@ The **goal map** is the 9×9 sheet Shohei Ohtani filled in at sixteen: one goal 
 
 <p align="center"><img src="docs/img/habit-stats.png" alt="Habit statistics" width="80%"></p>
 
+<p align="center">
+  <img src="docs/img/notifications.png" alt="Notifications panel" width="49%">
+  <img src="docs/img/weekly-review.png" alt="Weekly review" width="49%">
+</p>
+
 ## Install
 
 **Firefox (from a release).** Download the signed `.xpi` from the [Releases](../../releases) page and open it, or install it from addons.mozilla.org once it is listed there.
@@ -105,6 +110,8 @@ Shortcuts are matched by physical key (`event.code`), so they work with any keyb
 | `?` | Keyboard shortcuts |
 
 Inside a tile: **notes** `Enter` puts the caret in the text; **tasks** `↓`/`↑` or `j`/`k` move, `Space` ticks, `x` removes, `i` types a new one; **links** arrows or `h j k l` move to the nearest link, `Enter` opens it, `Ctrl+Enter` opens a new tab; **goal map** arrows or `h j k l` walk the cells, `Space` changes an action's status, `Enter` opens the editor (there: arrows move, typing writes, `Enter` goes to the next cell, `Delete` clears); **habits** `↑`/`↓` pick a habit, `←`/`→` pick a day, `Space` marks it, `S` opens the statistics.
+
+A habit can be due every day, on chosen days, or a number of times a week, and any action on the goal map becomes one with *Track as a habit*. **Notifications** (`N`, the bell in the footer, a tile, or VEGA's toolbar button) tell you what still needs you today, and on Sunday evening the **weekly review** shows how the week went. VEGA has no background process: notifications are worked out while a VEGA page or the popup is open.
 
 ## Power outage schedule (Ukraine)
 
@@ -229,6 +236,7 @@ See the checklist in [docs/WIDGETS.md](docs/WIDGETS.md#checklist) and the [chang
 - **0.5** Clock styles and alignment, per-tile link settings, world clocks, countdown, currency rates, ambient sounds (shipped).
 - **0.6** Air-raid alerts widget (shipped): a real, animated map of Ukraine's oblasts that zooms to the one(s) you pin, a choice of status source (official alerts.in.ua or kudyletyt.com), raion-level drill-down with kudyletyt.com, a spread-based arrival estimate, a trip planner, and optional live tracks from an independent project.
 - **0.7** Links: each tile now owns its groups outright, with an in-page editor (no more JSON) (shipped). A Daylight widget (sunrise, sunset, day length, offline), a Bookmarks widget, and an RSS reader (feeds merged newest-first, each fetched and cached on its own) (shipped).
+- **0.9** Notifications (bell, tile, toolbar popup), weekly review, habit schedules, goal actions tracked as habits (shipped).
 - **0.8** Goal map (a 9×9 mandala chart with an in-place editor, hints and Ohtani's own sheet as an example) and a habit tracker (shipped).
 - **Next** live target positions for air-raid alerts, once a source permits reuse.
 - **Ideas** a radio/music player, recorded sound loops.

@@ -56,6 +56,7 @@ const flush = replace => {
   clearTimeout(saveT);
   const cur = JSON.stringify(state);
   if (cur === base && replace !== true) return;
+  setTimeout(syncBell, 0);                                       // whatever changed may have settled or raised a notification
   try {
     const raw = localStorage.getItem(KEY);
     const theirs = replace !== true && raw && raw !== lastRaw ? readStored(raw) : null;
@@ -232,10 +233,10 @@ function syncInner() {
   for (const [id, r] of tiles) r.el.classList.toggle('inside', id === inner);
   const m = $('#mode'); if (m) m.textContent = modeText();
 }
-function enterTile(id) {
+function enterTile(id, at) {
   const rec = tiles.get(id);
   if (!rec || !rec.api.enter) return;
-  if (rec.api.enter() !== false) { inner = id; syncInner(); }
+  if (rec.api.enter(at) !== false) { inner = id; syncInner(); }
 }
 function leaveTile() {
   inner = null;
@@ -338,6 +339,7 @@ function syncIn() {
   const was = prev.timer;
   if (was.running && Date.now() >= was.endsAt && !state.timer.running && state.timer.mode !== was.mode) timerDone(was.mode);
   if (!same(was, state.timer)) tickAll();
+  syncBell();
   // a redraw drops focus: put the keyboard back inside the tile it was in, so typing does not turn into hotkeys
   if (holder && document.activeElement !== a && tiles.has(holder.it.id)) enterTile(holder.it.id);
 }
@@ -576,6 +578,7 @@ function toast(msg, label, fn, ms) {
 }
 
 /* ═════════════ timer + one global ticker ═════════════ */
+let bellMin = 0;
 const timerLen = m => (m === 'focus' ? state.settings.focusMin : state.settings.breakMin) * 60;
 const timerLeft = () => state.timer.running ? Math.max(0, Math.round((state.timer.endsAt - Date.now()) / 1000)) : state.timer.remaining;
 const mmss = s => `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
@@ -611,6 +614,7 @@ function tickAll() {
   $('#tinfo').textContent = t.running ? `${label} ${mmss(left)}` : '';
   for (const r of tiles.values()) r.api.tick && r.api.tick();
   ambientTick();
+  const min = Math.floor(Date.now() / 60e3); if (min !== bellMin) { if (bellMin) syncBell(); bellMin = min; }      // some notifications wait for an hour or a day
 }
 
 /* ═════════════ widget settings: small form helpers shared by every configurable tile ═════════════ */
@@ -1362,7 +1366,7 @@ function goalBoard(view) {
     el.append(block);
   }
   const all = at.flat();
-  const paint = (cells, ghost) => {
+  const paint = (cells, ghost, links = {}) => {                       // links: habits that track an action, see W.goalHabits
     const p = W.goalProgress(cells);
     for (const e of all) {
       const key = e.dataset.k, kind = e.dataset.kind, a = W.goalArea(key), c = W.goalCell(cells, key), t = c.t.trim(), ar = p.areas[a];
@@ -1373,8 +1377,10 @@ function goalBoard(view) {
       e.firstChild.dataset.len = t.length > 34 ? 'l' : t.length > 16 ? 'm' : 's';
       e.firstChild.style.setProperty('--w', Math.max(1, ...(t || S.gm.empty[kind]).split(/[\s-]+/).map(x => x.length)));   // the longest word limits the type size
       e.children[1].className = 'gm-m' + (c.d ? ' d' + dueClass(c) : '') + (c.n.trim() ? ' n' : '');
-      if (kind === 'area') { let m = e.querySelector('.gm-meter'); if (m) m.remove(); if (ar.total) e.append(goalMeter(ar.done, ar.total)); }
-      e.setAttribute('aria-label', [goalWhere(cells, key), t || S.gm.empty[kind], kind === 'action' && t ? S.gm.states[c.s] : kind === 'area' && ar.total ? S.gm.progress(ar.done, ar.total) : '', c.d ? S.gm.has.due + ' ' + dueText(c.d) : '', c.n.trim() ? S.gm.has.note : ''].filter(Boolean).join(', '));
+      const m = e.querySelector('.gm-meter'), hb = kind === 'action' && t ? links[key] : null; if (m) m.remove();
+      if (kind === 'area' && ar.total) e.append(goalMeter(ar.done, ar.total)); else if (hb) e.append(goalMeter(hb.now.got, hb.now.plan));
+      e.classList.toggle('hab', !!hb);
+      e.setAttribute('aria-label', [goalWhere(cells, key), t || S.gm.empty[kind], kind === 'action' && t ? S.gm.states[c.s] : kind === 'area' && ar.total ? S.gm.progress(ar.done, ar.total) : '', hb ? S.hb.week(hb.now.got, hb.now.plan) : '', c.d ? S.gm.has.due + ' ' + dueText(c.d) : '', c.n.trim() ? S.gm.has.note : ''].filter(Boolean).join(', '));
     }
     return p;
   };
@@ -1385,7 +1391,8 @@ function goalBoard(view) {
   return { el, all, paint, step, cellOf };
 }
 
-function goalTip(cellEl, cells, overview, keys) {
+function goalTip(cellEl, cells, overview, keys, links = {}) {
+  const hb = links[cellEl.dataset.k];
   const key = cellEl.dataset.k, kind = W.goalKind(key), c = W.goalCell(cells, key), a = W.goalArea(key), p = W.goalProgress(cells);
   const acts = kind === 'area' ? W.HUES.map((_, n) => W.goalCell(cells, `a${a}.${n}`)).filter(x => x.t.trim()) : [];
   const [d, t] = kind === 'goal' ? [p.done, p.total] : kind === 'area' ? [p.areas[a].done, p.areas[a].total] : [0, 0];
@@ -1395,6 +1402,7 @@ function goalTip(cellEl, cells, overview, keys) {
     c.t.trim() ? null : h('div', { class: 'tip-n', text: goalHint(key) }),
     (kind === 'action' && c.t.trim()) || c.d ? h('div', { class: 'tip-r' }, kind === 'action' && c.t.trim() ? h('span', { class: 'pill ' + c.s, text: S.gm.states[c.s] }) : null,
       c.d ? h('span', { class: 'pill' + dueClass(c), text: shortDate(c.d) + ' · ' + dueText(c.d) }) : null) : null,
+    hb ? h('div', { class: 'tip-p' }, goalMeter(hb.now.got, hb.now.plan), h('span', { text: S.hb.week(hb.now.got, hb.now.plan) })) : null,
     c.n.trim() ? h('div', { class: 'tip-n', text: c.n }) : null,
     t ? h('div', { class: 'tip-p' }, goalMeter(d, t), h('span', { text: S.gm.progress(d, t) })) : null,
     overview && acts.length ? h('ul', { class: 'tip-l' }, acts.map(x => h('li', { class: x.s, text: x.t }))) : null,
@@ -1404,6 +1412,35 @@ const shortDate = d => new Intl.DateTimeFormat(S.locale, { day: 'numeric', month
 
 const goalRead = id => W.goalCells(state.data[id]);
 const goalWrite = (id, cells) => { state.data[id] = { ...state.data[id], cells }; save(); };
+const goalLinks = id => W.goalHabits(state, id, W.dayKey(new Date()));
+const goalStatus = s => ({ s, f: s === 'done' ? W.dayKey(new Date()) : '' });      // f: the day it was finished, for the weekly review
+// Ukrainian ways to say how often, next to the English ones in W.guessWhen.
+const WHEN_UK = { times: /(\d)\s*(?:[xх×*]|раз\S*|дн\S*)?\s*(?:на|в)\s*тиждень/, weekly: /щотиж|на тиждень/, days: [['понеділ'], ['вівтор'], ['середа', 'середу', 'середи', 'середам'], ['четвер'], ['ятниц'], ['субот'], ['неділ']] };
+// Turn an action into a habit: into a habits tile that has room, or a new one next to the map.
+function trackGoal(goalTile, key) {
+  const cells = goalRead(goalTile), t = W.goalCell(cells, key).t.trim(), at = w => w.items.find(i => i.type === 'habits' && W.habitsData(state.data[i.id]).habits.length < W.HABITS_MAX);
+  let it = at(ws()) || state.ws.map(at).find(Boolean);
+  if (!it) { const [w, hh] = META.habits.def; it = { id: uid(), type: 'habits', ...firstFree(ws().items, w, hh), w, h: hh, cfg: {} }; ws().items.push(it); buildTile(it); setFocus(focusId); layoutAll(); }
+  const x = { id: uid(), name: t.slice(0, 60), color: W.goalHue(cells, W.goalArea(key)), target: 1, ...W.guessWhen(t, WHEN_UK), goal: { tile: goalTile, key } };
+  const d = isObjGuard(state.data[it.id]) ? state.data[it.id] : {};
+  state.data[it.id] = { ...d, habits: [...(Array.isArray(d.habits) ? d.habits : []), x] };
+  habitEdited(it.id);
+}
+const habitEdited = tile => { save(); const r = tiles.get(tile); if (r && r.api.refresh) r.api.refresh(); };
+const patchHabit = (tile, own, patch) => { const d = state.data[tile]; state.data[tile] = { ...d, habits: d.habits.map(x => x.id === own ? { ...x, ...patch } : x) }; habitEdited(tile); };
+const bumpHabit = (tile, own) => { if (VEGA.notices.bump(state, tile, own, W.dayKey(new Date()))) habitEdited(tile); };
+// How often a habit is due: a menu, plus seven day buttons when the days are chosen one by one.
+function whenPicker(x, onPick) {
+  const L = S.hb, work = [0, 1, 2, 3, 4], cur = x.per ? 'p' + x.per : !x.days ? '' : x.days.join() === work.join() ? 'work' : 'days';
+  let days = x.days || [0, 2, 4];
+  const sel = mkSel(L.when, [['', L.daily], ['work', L.workdays], ...[1, 2, 3, 4, 5, 6].map(n => ['p' + n, L.per(n)]), ['days', L.custom]], cur); sel.title = L.when;
+  const read = () => { const v = sel.value; return { per: v[0] === 'p' ? +v[1] : undefined, days: v === 'work' ? work : v === 'days' && days.length && days.length < 7 ? days : undefined }; };
+  const row = h('div', { class: 'wdays', role: 'group', 'aria-label': L.custom }, L.dayInitials.map((t, i) => h('button', { type: 'button', title: L.stat.weekdaysLong[i], 'aria-label': L.stat.weekdaysLong[i], 'aria-pressed': String(days.includes(i)),
+    onclick: e => { days = days.includes(i) ? days.filter(d => d !== i) : [...days, i].sort(); e.currentTarget.setAttribute('aria-pressed', String(days.includes(i))); if (onPick) onPick(read()); } }, t)));
+  row.hidden = cur !== 'days';
+  sel.addEventListener('change', () => { row.hidden = sel.value !== 'days'; if (onPick) onPick(read()); });
+  return { el: h('div', { class: 'when' }, sel, row), read };
+}
 const goalNextState = s => W.GOAL_STATES[(W.GOAL_STATES.indexOf(s) + 1) % W.GOAL_STATES.length];
 
 // The editor: the whole map, large. Click or type to write straight into a cell; the panel holds its date, note and hints.
@@ -1413,7 +1450,7 @@ function openGoalEditor(it, ctx, startKey, opts = {}) {
   let cells = goalRead(id), key = startKey || W.GOAL_ORDER.find(k => !W.goalCell(cells, k).t) || 'g', demo = false, inline = null;
   const board = goalBoard('map'), side = h('aside', { class: 'gm-s' }), root = h('div', { class: 'gm-ed' }, h('div', { class: 'gm-w' }, board.el), side);
   let cur = board.cellOf(key);
-  const paint = () => { board.paint(cells, !demo); board.el.classList.toggle('demo', demo); mark(); };
+  const paint = () => { board.paint(cells, !demo, demo ? {} : goalLinks(id)); board.el.classList.toggle('demo', demo); mark(); };
   const mark = () => {
     const block = cur.parentElement;
     for (const e of board.all) { e.classList.toggle('sel', e === cur); e.classList.toggle('twin', e !== cur && e.dataset.k === key); e.tabIndex = e === cur ? 0 : -1; }
@@ -1439,7 +1476,7 @@ function openGoalEditor(it, ctx, startKey, opts = {}) {
     ta.value = old; inline = { ta, el };
     el.classList.add('edit'); el.append(ta); ta.focus();
     if (all) ta.select(); else ta.setSelectionRange(old.length, old.length);
-    ta.addEventListener('input', () => { ta.value = ta.value.replace(/\n+/g, ' '); set({ t: ta.value }); const f = side.querySelector('.gm-title'); if (f) f.value = ta.value; ideas(); });
+    ta.addEventListener('input', () => { ta.value = ta.value.replace(/\n+/g, ' '); set({ t: ta.value }); const f = side.querySelector('.gm-title'); if (f) f.value = ta.value; ideas(); drawHabit(); });
     ta.addEventListener('blur', () => endInline());
     ta.addEventListener('keydown', e => {
       e.stopPropagation();
@@ -1489,7 +1526,7 @@ function openGoalEditor(it, ctx, startKey, opts = {}) {
     }
     const title = h('textarea', { class: 'fi gm-title', rows: 2, maxlength: 90, placeholder: L.ask[kind], 'aria-label': L.titleLabel[kind], spellcheck: 'false' });
     title.value = c.t;
-    title.addEventListener('input', () => { title.value = title.value.replace(/\n+/g, ' '); set({ t: title.value }); ideas(); });
+    title.addEventListener('input', () => { title.value = title.value.replace(/\n+/g, ' '); set({ t: title.value }); ideas(); drawHabit(); });
     title.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); cur.focus(); } });
     const rel = h('span', { class: 'note', text: c.d ? dueText(c.d) : '' });
     const date = h('input', { class: 'fi', type: 'date', value: c.d, 'aria-label': L.due, onchange: () => { set({ d: date.value }); rel.textContent = date.value ? dueText(date.value) : ''; } });
@@ -1507,10 +1544,23 @@ function openGoalEditor(it, ctx, startKey, opts = {}) {
       h('div', { class: 'row' }, kind === 'area' ? h('button', { class: 'btn', type: 'button', onclick: () => { const k = W.HUES.map((_, n) => `a${a}.${n}`); select(board.cellOf(k.find(x => !W.goalCell(cells, x).t) || k[0])); } }, L.fill) : null,
         cells[key] ? h('button', { class: 'btn', type: 'button', onclick: () => { clear(); cur.focus(); } }, L.clear) : null),
       nameF ? h('div', { class: 'gm-f sep' }, h('span', { text: L.tileName }), nameF) : null, viewF ? h('div', { class: 'gm-f' }, h('span', { text: L.view }), viewF) : null].filter(Boolean));
+    if (kind === 'action') body.append(habitBox);
+    drawHabit();
     side.replaceChildren(stepBox, body, h('div', { class: 'gm-keys' }, L.keys.map(([k, t]) => h('span', {}, h('kbd', { text: k }), t))));
     steps(); ideas();
   }
-  const status = s => { set({ s }); for (const b of side.querySelectorAll('.seg3 button')) b.setAttribute('aria-pressed', String(b.dataset.s === s)); };
+  const habitBox = h('div', { class: 'gm-hb' });
+  function drawHabit() {
+    const c = W.goalCell(cells, key), hb = goalLinks(id)[key], again = () => { paint(); drawHabit(); };
+    if (W.goalKind(key) !== 'action' || !c.t.trim()) return habitBox.replaceChildren();
+    if (!hb) return habitBox.replaceChildren(h('button', { class: 'btn', type: 'button', onclick: () => { trackGoal(id, key); if (!c.s) status('doing'); again(); toast(L.trackedIn); const b = habitBox.querySelector('button'); if (b) b.focus(); } }, L.track), h('span', { class: 'note', text: L.trackNote }));
+    const { x, now, st } = hb;
+    habitBox.replaceChildren(h('div', { class: 'gm-hh' }, h('b', { text: L.tracked }), h('span', { text: S.hb.week(now.got, now.plan) + (st.streak ? ' · ' + S.hb.span(st.streak, W.habitUnit(x)) : '') })), goalMeter(now.got, now.plan),
+      whenPicker(x, w => { patchHabit(x.tile, x.own, w); paint(); const t = goalLinks(id)[key]; if (t) habitBox.querySelector('.gm-hh span').textContent = S.hb.week(t.now.got, t.now.plan); }).el,
+      h('div', { class: 'row' }, h('button', { class: 'btn' + (now.done ? '' : ' main'), type: 'button', 'aria-pressed': String(now.done), onclick: () => { bumpHabit(x.tile, x.own); again(); habitBox.querySelector('.row .btn').focus(); } }, now.done ? '✓ ' + L.doneToday : x.target > 1 ? `${L.markToday} (${now.count}/${x.target})` : L.markToday),
+        h('button', { class: 'btn', type: 'button', title: L.untrackNote, onclick: () => { patchHabit(x.tile, x.own, { goal: undefined }); again(); toast(L.untrackNote); } }, L.untrack)));
+  }
+  const status = s => { set(goalStatus(s)); for (const b of side.querySelectorAll('.seg3 button')) b.setAttribute('aria-pressed', String(b.dataset.s === s)); };
   const exBtn = h('button', { class: 'btn', type: 'button', onclick: () => toggleDemo() }, L.example);
   const toggleDemo = () => { endInline(); demo = !demo; cells = demo ? ohtaniCells() : goalRead(id); exBtn.textContent = demo ? L.exampleBack : L.example; paint(); panel(); cur.focus(); };
 
@@ -1538,12 +1588,13 @@ function openGoalEditor(it, ctx, startKey, opts = {}) {
 MODULES.goals.render = (body, ctx) => {
   const it = ctx.it, id = it.id, root = h('div', { class: 'gm' });
   body.append(root);
-  let board = null, legend = h('div', { class: 'gm-lg' }), cur = null, day = W.dayKey(new Date());
+  let board = null, legend = h('div', { class: 'gm-lg' }), cur = null, day = W.dayKey(new Date()), links = {};
   const cells = () => goalRead(id);
   const open = (key, byKeyboard, demo) => openGoalEditor(it, ctx, key, { demo, onClose: k => { draw(k); if (byKeyboard) enterTile(id); } });
   const focus = el => { for (const e of board.all) e.tabIndex = e === el ? 0 : -1; cur = el; el.focus(); };
   const update = () => {
-    const c = cells(), p = board.paint(c);
+    links = goalLinks(id);
+    const c = cells(), p = board.paint(c, false, links);
     ctx.setStatus(p.total ? `${p.done}/${p.total}` : '');
     legend.replaceChildren(h('b', { text: W.goalCell(c, 'g').t || S.gm.empty.goal }), ...p.areas.map((a, i) => {
       const e = h('div', { class: 'gm-lr' }, h('span', { text: W.goalCell(c, 'a' + i).t || S.gm.areaN(i + 1) }), h('small', { text: a.total ? `${a.done}/${a.total}` : '' }), goalMeter(a.done, a.total));
@@ -1557,9 +1608,9 @@ MODULES.goals.render = (body, ctx) => {
     const el = board.el, blank = !W.GOAL_ORDER.some(k => W.goalCell(cells(), k).t.trim());
     cur = board.cellOf(key && (W.goalKind(key) !== 'action' || el.dataset.view === 'map') ? key : 'g');
     el.addEventListener('click', e => { const c = e.target.closest('.gm-c'); if (c) open(c.dataset.k); });
-    el.addEventListener('pointerover', e => { const c = e.target.closest('.gm-c'); if (c && e.pointerType !== 'touch') goalTip(c, cells(), el.dataset.view === 'areas', false); });
+    el.addEventListener('pointerover', e => { const c = e.target.closest('.gm-c'); if (c && e.pointerType !== 'touch') goalTip(c, cells(), el.dataset.view === 'areas', false, links); });
     el.addEventListener('pointerleave', hideTip);
-    el.addEventListener('focusin', e => { if (inner === id) goalTip(e.target, cells(), el.dataset.view === 'areas', true); });
+    el.addEventListener('focusin', e => { if (inner === id) goalTip(e.target, cells(), el.dataset.view === 'areas', true, links); });
     el.addEventListener('focusout', hideTip);
     el.addEventListener('keydown', e => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1569,7 +1620,7 @@ MODULES.goals.render = (body, ctx) => {
       else if (e.code === 'Space') {
         e.preventDefault();
         const c = W.goalCell(cells(), k);
-        if (W.goalKind(k) === 'action' && c.t.trim()) { goalWrite(id, W.goalSet(cells(), k, { s: goalNextState(c.s) })); update(); goalTip(cur, cells(), false, true); }
+        if (W.goalKind(k) === 'action' && c.t.trim()) { goalWrite(id, W.goalSet(cells(), k, goalStatus(goalNextState(c.s)))); update(); goalTip(cur, cells(), false, true, links); }
       }
     });
     root.classList.toggle('blank', blank);
@@ -1578,6 +1629,7 @@ MODULES.goals.render = (body, ctx) => {
   };
   draw();
   return {
+    show: key => open(W.GOAL_ORDER.includes(key) ? key : 'g', true), links: () => { if (JSON.stringify(goalLinks(id)) !== JSON.stringify(links)) update(); },
     refresh: () => draw(cur && cur.dataset.k), configure: () => open('g'), destroy: hideTip,
     tick: () => { const d = W.dayKey(new Date()); if (d !== day) { day = d; update(); } },          // "in 3 days" moves on at midnight
     enter: () => {
@@ -1608,6 +1660,12 @@ function statBars(label, items, color, every = 1) {
   el.addEventListener('keydown', e => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) { e.preventDefault(); show(clamp((cur < 0 ? items.length : cur) + d, 0, items.length - 1)); } });
   return el;
 }
+// Advice facts -> [title, text]
+function tipWords(f) {
+  const L = S.hb.stat, p = {};
+  for (const k of ['rate', 'now', 'was', 'rest', 'withIt', 'without']) if (k in f) p[k] = L.pct(f[k]);
+  return L.tips[f.kind]({ ...f, ...p, run: f.unit && S.hb.span(f.n, f.unit), name: f.x && f.x.name, other: f.y && f.y.name, day: L.weekdaysLong[f.day] });
+}
 function openHabitStats(id, start) {
   const L = S.hb.stat, { habits, log } = W.habitsData(state.data[id]), today = W.dayKey(new Date());
   let pick = start || '', weeks = 8;
@@ -1631,7 +1689,7 @@ function openHabitStats(id, start) {
     const sq = h('div', { class: 'hs-sq' }, cols.flat().map(k => { const n = k ? W.habitCount(log, x.id, k) : 0; return h('i', k ? { 'data-d': k, class: 'l' + W.habitLevel(n, x.target) } : { class: 'off' }); }));
     sq.addEventListener('pointerover', e => { const k = e.target.dataset.d; if (k) showTip(e.target, x.color, h('div', { class: 'tip-k', text: x.name }), h('div', { class: 'tip-t', text: shortDate(k) }), h('div', { class: 'tip-n', text: S.hb.tip(W.habitCount(log, x.id, k), x.target) })); else hideTip(); });
     sq.addEventListener('pointerleave', hideTip);
-    const el = h('div', { class: 'hs-heat hb-h', role: 'img', 'aria-label': `${L.year}: ${L.days(W.habitStats(log, x.id, x.target, today).total)}` }, h('div', { class: 'hs-mo' }, months), sq,
+    const el = h('div', { class: 'hs-heat hb-h', role: 'img', 'aria-label': `${L.year}: ${S.hb.span(W.habitStats(log, x, today).total, 'day')}` }, h('div', { class: 'hs-mo' }, months), sq,
       x.target > 1 ? h('div', { class: 'hs-key' }, L.less, [0, 1, 2, 3, 4].map(n => h('i', { class: 'l' + n })), L.more) : null);
     el.style.setProperty('--c', `var(--${x.color})`);
     return el;
@@ -1639,8 +1697,7 @@ function openHabitStats(id, start) {
   const advice = shown => {
     const list = W.habitAdvice(shown, log, today);
     return card('hs-adv', L.advice, h('ul', {}, list.map(f => {
-      const p = {}; for (const k of ['rate', 'now', 'was', 'rest', 'withIt', 'without']) if (k in f) p[k] = L.pct(f[k]);
-      const [t, text] = L.tips[f.kind]({ ...f, ...p, name: f.x && f.x.name, other: f.y && f.y.name, day: L.weekdaysLong[f.day] });
+      const [t, text] = tipWords(f);
       const li = h('li', {}, h('b', { text: t }), h('p', { text }));
       if (f.x) li.style.setProperty('--c', `var(--${f.x.color})`);
       return li;
@@ -1649,26 +1706,26 @@ function openHabitStats(id, start) {
   const draw = () => {
     hideTip();
     const one = habits.find(x => x.id === pick), shown = one ? [one] : habits, color = one ? one.color : 'hot', r = W.habitReport(shown, log, today, weeks);
-    const stats = shown.map(x => ({ x, ...W.habitStats(log, x.id, x.target, today) })), top = [...stats].sort((a, b) => b.streak - a.streak)[0], best = [...stats].sort((a, b) => b.best - a.best)[0];
+    const stats = shown.map(x => ({ x, ...W.habitStats(log, x, today), k: x.per ? 7 : 1 })), top = [...stats].sort((a, b) => b.streak * b.k - a.streak * a.k)[0], best = [...stats].sort((a, b) => b.best - a.best)[0];
     const seg = (cls, label, opts, cur, on) => h('div', { class: cls, role: 'group', 'aria-label': label }, opts.map(([v, t, c]) => { const b = h('button', { type: 'button', 'aria-pressed': String(v === cur), onclick: () => on(v) }, c ? h('i') : null, t); if (c) b.style.setProperty('--c', `var(--${c})`); return b; }));
     const filters = h('div', { class: 'hs-top' }, seg('hs-f', L.filter, [['', L.all], ...habits.map(x => [x.id, x.name, x.color])], one ? one.id : '', choose),
       seg('seg3 hs-r', L.range, W.HABIT_RANGES.map(n => [n, L.ranges[n]]), weeks, n => { weeks = n; draw(); root.querySelector('.hs-r [aria-pressed="true"]').focus(); }));
     const d = delta(r.now, r.prev);
     const kpis = h('div', { class: 'hs-kpis' },
       kpi(L.completion, L.pct(W.rateOf(r.now)), d, ' ' + (d ? L.before : L.noBefore)),
-      one ? kpi(L.streak, L.days(top.streak)) : kpi(L.perfect, String(r.perfect.done), L.ofDays(r.perfect.days) + ' · ' + L.perfectNote),
-      one ? kpi(L.best, L.days(best.best), L.bestNote) : kpi(L.longestNow, L.days(top.streak), top.streak ? top.x.name : ''),
+      one ? kpi(L.streak, S.hb.span(top.streak, W.habitUnit(top.x))) : kpi(L.perfect, r.free ? '–' : String(r.perfect.done), r.free ? L.noData : L.ofDays(r.perfect.days) + ' · ' + L.perfectNote),
+      one ? kpi(L.best, S.hb.span(best.best, W.habitUnit(best.x)), L.bestNote) : kpi(L.longestNow, S.hb.span(top.streak, W.habitUnit(top.x)), top.streak ? top.x.name : ''),
       kpi(one ? L.checks : L.checksAll, String(r.now.done), one ? L.ofDays(r.now.days) : L.times(r.now.days)));
     const weekItems = r.weeks.map(w => ({ x: short(w.from), name: L.week(short(w.from)), v: W.rateOf(w), note: facts(w) }));
     const dayItems = r.weekdays.map((t, i) => ({ x: L.weekdays[i], name: L.weekdaysLong[i], v: W.rateOf(t), note: facts(t) }));
-    const runs = one ? W.habitRuns(log, one).filter(x => x.n > 1).slice(0, 5) : [];
+    const runs = one ? W.habitRuns(log, one, today).filter(x => x.n > 1).slice(0, 5) : [];
     const row = (cls, name, share, value, extra, c, onclick) => { const bar = h('i'); bar.style.width = share * 100 + '%'; const e = h(onclick ? 'button' : 'div', { class: 'hs-row ' + cls, type: onclick ? 'button' : null, onclick }, h('span', { text: name }), h('div', { class: 'hs-track' }, bar), h('b', { text: value }), h('small', {}, extra)); e.style.setProperty('--c', `var(--${c})`); return e; };
     const compare = one
-      ? card('', L.runs, runs.length ? runs.map(x => row('', `${short(x.from)} – ${x.to >= W.addDays(today, -1) ? L.now : short(x.to)}`, x.n / runs[0].n, L.days(x.n), null, one.color)) : h('p', { class: 'note', text: L.noRuns }))
+      ? card('', L.runs, runs.length ? runs.map(x => row('', `${short(x.from)} – ${x.live ? L.now : short(x.to)}`, x.n / runs[0].n, S.hb.span(x.n, W.habitUnit(one)), null, one.color)) : h('p', { class: 'note', text: L.noRuns }))
       : card('', L.byHabit, [...r.habits].sort((a, b) => (W.rateOf(b.now) ?? -1) - (W.rateOf(a.now) ?? -1)).map(x => row('', x.x.name, W.rateOf(x.now) || 0, L.pct(W.rateOf(x.now)), delta(x.now, x.prev), x.x.color, () => choose(x.x.id))));
     const table = h('details', { class: 'hs-t' }, h('summary', { text: L.table }), h('table', {}, h('thead', {}, h('tr', {}, [L.colPeriod, L.colDone, L.colRate].map(t => h('th', { scope: 'col', text: t })))),
       h('tbody', {}, [...r.weeks.map(w => [L.week(short(w.from)), w]), ...r.weekdays.map((t, i) => [L.weekdaysLong[i], t]), ...(one ? [] : r.habits.map(x => [x.x.name, x.now]))].map(([n, t]) => h('tr', {}, h('th', { scope: 'row', text: n }), h('td', { text: t.days ? `${t.done}/${t.days}` : '–' }), h('td', { text: L.pct(W.rateOf(t)) }))))));
-    root.replaceChildren(...[filters, kpis, h('div', { class: 'hs-g' }, card('hs-wide', L.byWeek, statBars(L.byWeek, weekItems, color, Math.ceil(weeks / 8))), advice(shown), card('', L.byDay, statBars(L.byDay, dayItems, color)), compare),
+    root.replaceChildren(...[filters, kpis, h('div', { class: 'hs-g' }, card('hs-wide', L.byWeek, statBars(L.byWeek, weekItems, color, Math.ceil(weeks / 8))), advice(shown), card('', r.free ? L.whichDays : L.byDay, statBars(r.free ? L.whichDays : L.byDay, dayItems, color)), compare),
       one ? card('', L.year, heat(one)) : null, table].filter(Boolean));
   };
   draw();
@@ -1676,6 +1733,130 @@ function openHabitStats(id, start) {
   layer.el.classList.add('hs-layer');
   layer.onClose = () => { hideTip(); if (inner === id || tiles.has(id) && start) enterTile(id); };
   root.querySelector('.hs-f [aria-pressed="true"]').focus();
+}
+
+/* ═════════════ notifications: the bell, its panel, the tile (the list itself is in notices.js) ═════════════ */
+const N = VEGA.notices;
+let bellSig = '', bellList = [];
+// Work the list out again and bring everything that shows it up to date: after every save, once a minute, and after a sync.
+function syncBell() {
+  bellList = W.notices(state, new Date());
+  const sig = JSON.stringify(bellList), fresh = bellList.filter(n => n.fresh).length, b = $('#bell');
+  for (const r of tiles.values()) if (r.api.links) r.api.links();       // a habit marked anywhere moves its goal
+  if (sig === bellSig && b.firstChild) return;
+  bellSig = sig;
+  const more = fresh > +(b.dataset.n || 0);
+  b.dataset.n = fresh; b.className = fresh ? 'new' : bellList.length ? 'some' : '';
+  b.replaceChildren(...[N.icon('bell'), fresh ? h('b', { text: fresh }) : null].filter(Boolean));
+  b.title = S.nt.bell(fresh); b.setAttribute('aria-label', b.title);
+  if (more) { b.classList.remove('ring'); void b.offsetWidth; b.classList.add('ring'); }
+  N.badge(isExt ? api : null, W.notifyCfg(state.settings.notify).badge ? fresh : 0);
+  refresh('inbox');
+}
+const inbox = (what, ids) => { state.inbox = W.inboxMark(state.inbox, what, ids, W.dayKey(new Date())); save(); };
+// `again` redraws whoever shows the list, right after the change.
+const noticeActions = again => ({
+  open: n => { closeLayer(); goTo(N.target(n)); },
+  mark: n => { bumpHabit(n.tile, n.own); again(); },
+  dismiss: n => { inbox('gone', [n.id]); again(); },
+});
+function clearNotices(list, again) {
+  const was = state.inbox; inbox('gone', list.map(n => n.id)); again();
+  const back = () => { state.inbox = was; save(); syncBell(); };
+  pushUndo(back); toast(S.nt.cleared, S.undo, () => { const i = undoStack.indexOf(back); if (i >= 0) undoStack.splice(i, 1); back(); again(); }, 8000);
+}
+// 'week', 'week:<monday>' or 'tile:<id>:<habit id or goal cell>': also what the toolbar popup sends.
+function goTo(to) {
+  const [what, id, ref] = to.split(':');
+  if (what === 'week') return openReview(W.parseLocal(id, '') ? id : undefined);
+  const i = state.ws.findIndex(w => w.items.some(t => t.id === id));
+  if (what !== 'tile' || i < 0) return;
+  closeLayer();
+  if (i !== state.active) switchWs(i);
+  setFocus(id);
+  const r = tiles.get(id); if (!r) return;
+  if (r.el.scrollIntoView) r.el.scrollIntoView({ block: 'nearest' });
+  if (r.api.show) r.api.show(ref);
+}
+function openBell() {
+  const again = layer && layer.bell; closeLayer(); if (again) return;
+  const L = S.nt, box = h('div', { class: 'nt-p', role: 'dialog', 'aria-label': L.title }), opener = document.activeElement;
+  let list = W.notices(state, new Date());
+  const news = new Set(list.filter(n => n.fresh).map(n => n.id));                // stays marked as new while the panel is open
+  const draw = () => {
+    const now = new Date(), row = N.rowOf(box), held = document.activeElement.dataset.id;
+    list = W.notices(state, now).map(n => ({ ...n, fresh: news.has(n.id) }));
+    const habits = N.habits(state, now, x => { bumpHabit(x.tile, x.own); draw(); });
+    box.replaceChildren(...[
+      h('div', { class: 'nt-t' }, h('b', { text: L.title }), list.length ? h('button', { class: 'btn', type: 'button', onclick: () => clearNotices(list, () => { if (box.isConnected) draw(); }) }, L.clearAll) : null,
+        h('button', { class: 'nt-g', type: 'button', title: L.settings, 'aria-label': L.settings, onclick: () => { openSettings(); const t = $('#set-notify'); if (t && t.scrollIntoView) t.scrollIntoView(); } }, N.icon('gear'))),
+      habits.children.length ? h('div', { class: 'nt-s' }, h('span', { text: L.today }), habits) : null,
+      list.length ? N.list(list, noticeActions(draw)) : h('p', { class: 'nt-0', text: L.none }),
+      W.collect(state).habits.length ? h('div', { class: 'nt-f' }, h('button', { class: 'btn', type: 'button', onclick: () => openReview() }, S.rv.short)) : null].filter(Boolean));
+    if (row >= 0 && N.focusRow(box, row)) return;
+    const b = held && [...box.querySelectorAll('.nt-hb')].find(x => x.dataset.id === held); if (b) b.focus(); else if (row >= 0) box.querySelector('button').focus();
+  };
+  const el = h('div', { class: 'layer mlayer', onmousedown: e => { if (e.target === el) closeLayer(); } }, box);
+  document.body.append(el); layer = { el, opener, bell: true };
+  draw();
+  if (!N.focusRow(box, 0)) box.querySelector('button').focus();
+  // from the header or the habits, arrow keys lead into the list
+  box.addEventListener('keydown', e => { if (e.code === 'KeyN' || (e.key === 'Tab' && !e.shiftKey && e.target === [...box.querySelectorAll('button')].pop())) { e.preventDefault(); e.stopPropagation(); closeLayer(); } else if (e.key === 'ArrowDown' && N.rowOf(box) < 0) { e.preventDefault(); N.focusRow(box, 0); } });
+  if (news.size) inbox('seen', [...news]);
+}
+$('#bell').addEventListener('click', openBell);
+
+MODULES.inbox.render = (body, ctx) => {
+  const id = ctx.it.id, box = h('div', { class: 'nt-w' }); body.append(box);
+  let sig = '';
+  const draw = () => {
+    const list = W.notices(state, new Date()), row = N.rowOf(box), next = JSON.stringify(list);
+    if (next === sig) return;
+    sig = next;
+    ctx.setStatus(list.length ? String(list.length) : '');
+    box.classList.toggle('blank', !list.length);
+    box.replaceChildren(list.length ? N.list(list, noticeActions(draw)) : h('p', { class: 'nt-0', text: W.collect(state).habits.length ? S.nt.none : S.nt.start }));
+    if (row >= 0 && !N.focusRow(box, row)) leaveTile();
+  };
+  draw();
+  // on screen and looked at: moving onto the list counts as seeing it
+  const seen = () => { const ids = W.notices(state, new Date()).filter(n => n.fresh).map(n => n.id); if (ids.length) inbox('seen', ids); };
+  box.addEventListener('focusin', seen); box.addEventListener('pointerleave', seen);
+  return {
+    refresh: draw, configure: () => { openSettings(); const t = $('#set-notify'); if (t && t.scrollIntoView) t.scrollIntoView(); },
+    extra: () => [...(W.collect(state).habits.length ? [{ label: S.rv.short, hint: '', run: () => openReview() }] : []), ...(W.notices(state, new Date()).length ? [{ label: S.nt.clearAll, hint: '', run: () => clearNotices(W.notices(state, new Date()), draw) }] : [])],
+    enter: () => { inner = id; if (!N.focusRow(box, 0)) { inner = null; return false; } },
+  };
+};
+
+/* ═════════════ the weekly review ═════════════ */
+function openReview(start) {
+  const L = S.rv, P = S.hb.stat, today = W.dayKey(new Date()), last = W.mondayOf(today), root = h('div', { class: 'hs rv' });
+  let mon = start ? W.mondayOf(start) : W.reviewWeek(today);
+  const fmt = d => new Intl.DateTimeFormat(S.locale, { day: 'numeric', month: 'long' }).format(W.parseLocal(d, ''));
+  const card = (cls, title, ...kids) => h('section', { class: 'hs-card ' + cls }, h('h3', { text: title }), kids.flat());
+  const hue = (e, c) => { e.style.setProperty('--c', `var(--${c})`); return e; };
+  const none = text => h('p', { class: 'note', text });
+  const draw = () => {
+    const board = W.collect(state), r = W.weekReview(board, mon, today), rate = W.rateOf(r.now), was = r.prev.days ? W.rateOf(r.prev) : null, n = was === null || rate === null ? null : Math.round(rate * 100) - Math.round(was * 100);
+    const nav = (d, text, sign) => h('button', { class: 'btn', type: 'button', 'data-nav': sign, disabled: d > last, title: text, 'aria-label': text, onclick: () => { mon = d; draw(); const b = root.querySelector(`[data-nav="${sign}"]`); (b.disabled ? root.querySelector('[data-nav]') : b).focus(); } }, sign);
+    const lines = (list, kind) => h('ul', { class: 'rv-l' }, list.slice(0, 5).map(x => hue(h('li', {}, h('b', { text: x.x.name }), h('span', { text: x.full ? L.all : x.was !== null && x.rate > x.was ? L.up(P.pct(x.rate)) : x.was !== null && x.rate < x.was ? L.down(P.pct(x.rate)) : P.pct(x.rate) })), x.x.color)));
+    const goals = (title, list) => list.length ? [h('h4', { text: title }), h('ul', { class: 'rv-l' }, list.slice(0, 6).map(g => hue(h('li', {}, h('b', { text: g.cell.t }), h('span', { text: g.cell.s === 'done' ? '✓' : fmt(g.cell.d) })), g.hue)))] : [];
+    const tip = r.focus && mon === W.reviewWeek(today) ? tipWords(r.focus) : null;
+    root.replaceChildren(...[
+      h('div', { class: 'rv-h' }, nav(W.addDays(mon, -7), L.prev, '←'), h('div', {}, h('small', { text: `${fmt(r.monday)} – ${fmt(r.end)}` }), h('b', { text: P.pct(rate) }),
+        h('span', {}, r.now.days ? L.kept(r.now.done, r.now.days) : L.noWeek, n === null ? null : [' · ', h('span', { class: 'hs-d ' + (n > 0 ? 'up' : n < 0 ? 'dn' : ''), text: P.points(n) }), ' ' + L.before])), nav(W.addDays(mon, 7), L.next, '→')),
+      r.rows.length ? card('', L.habits, h('table', { class: 'rv-t' }, h('thead', {}, h('tr', {}, h('td'), P.weekdays.map((d, i) => h('th', { scope: 'col', class: W.addDays(mon, i) === today ? 'now' : '', text: d })), h('td'))),
+        h('tbody', {}, r.rows.map(x => hue(h('tr', {}, h('th', { scope: 'row', text: x.x.name, title: x.x.name }), x.cells.map(c => h('td', {}, h('i', { class: c, title: L.states[c], role: 'img', 'aria-label': L.states[c] }, c === 'done' ? '✓' : ''))), h('td', { class: 'rv-n', text: x.now.days ? `${x.now.done}/${x.now.days}` : '–' })), x.x.color))))) : null,
+      r.rows.length ? h('div', { class: 'rv-2' }, card('', L.wins, r.wins.length ? lines(r.wins) : none(L.noWins)), card('', L.slips, r.slips.length ? lines(r.slips) : none(L.noSlips))) : null,
+      h('div', { class: 'rv-2' }, r.rows.length && mon >= W.reviewWeek(today) ? hue(card('rv-f', L.focus, tip ? [h('b', { text: tip[0] }), h('p', { text: tip[1] })] : h('b', { text: L.noFocus })), r.focus && r.focus.x ? r.focus.x.color : 'hot') : null,
+        board.goals.length ? card('', L.goals, r.finished.length || r.next.length ? [...goals(L.finished, r.finished), ...goals(L.next7, r.next)] : none(L.noGoals)) : null)].filter(Boolean));
+  };
+  draw();
+  openModal(L.title, [root], [h('button', { class: 'btn main', type: 'button', onclick: closeLayer }, S.close)]);
+  layer.el.classList.add('rv-layer');
+  root.addEventListener('keydown', e => { const d = e.key === 'ArrowLeft' ? '←' : e.key === 'ArrowRight' ? '→' : ''; if (d) { e.preventDefault(); root.querySelector(`[data-nav="${d}"]`).click(); } });
+  root.querySelector('[data-nav]').focus();
 }
 
 /* ═════════════ habits: one check a day, a year at a glance ═════════════ */
@@ -1695,8 +1876,9 @@ MODULES.habits.render = (body, ctx) => {
     const cell = strip ? 15 : clamp(Math.min(Math.floor(free / 7), Math.floor(cw / 22)) - 3, 9, 20);
     return { cols, strip, cell, n: Math.max(4, Math.min(strip ? 60 : 53, Math.floor((cw + 3) / (cell + 3)))) };
   };
-  const tip = (x, k, anchor, kbd) => { const n = W.habitCount(data().log, x.id, k); showTip(anchor, x.color, h('div', { class: 'tip-k', text: x.name }), h('div', { class: 'tip-t', text: nice(k) }), h('div', { class: 'tip-r' }, h('span', { class: 'pill' + (n >= x.target ? ' done' : ''), text: L.tip(n, x.target) })), h('div', { class: 'tip-f', text: kbd ? L.tipKbd : L.tipKeys })); };
-  const status = () => { const { habits, log } = data(); ctx.setStatus(habits.length ? L.today(habits.filter(x => W.habitCount(log, x.id, day) >= x.target).length, habits.length) : ''); };
+  const tip = (x, k, anchor, kbd) => { const n = W.habitCount(data().log, x.id, k); showTip(anchor, x.color, h('div', { class: 'tip-k', text: x.name }), h('div', { class: 'tip-t', text: nice(k) }), h('div', { class: 'tip-r' }, h('span', { class: 'pill' + (n >= x.target ? ' done' : ''), text: L.tip(n, x.target) })), forGoal(x), h('div', { class: 'tip-f', text: kbd ? L.tipKbd : L.tipKeys })); };
+  const forGoal = x => { const t = x.goal && W.goalCell(goalRead(x.goal.tile), x.goal.key.split('.')[0]).t.trim(); return t ? h('div', { class: 'tip-n', text: L.forGoal(t) }) : null; };
+  const status = () => { const { habits, log } = data(), now = habits.map(x => W.habitNow(log, x, day)); ctx.setStatus(habits.length ? L.today(now.filter(n => n.done).length, now.filter(n => n.done || n.must).length) : ''); };
   const bump = (card, k) => { write({ log: W.habitBump(data().log, card.x.id, k, card.x.target) }); card.paint(); status(); };
   const makeCard = (x, lay) => {
     const btn = h('button', { class: 'hb-c', type: 'button' }), num = h('b'), stats = h('small'), heat = h('div', { class: 'hb-h' + (lay.strip ? ' strip' : ''), 'aria-hidden': 'true' });
@@ -1706,12 +1888,12 @@ MODULES.habits.render = (body, ctx) => {
     const sq = new Map();
     heat.append(...days.map(k => { const e = h('i', k ? { 'data-d': k } : { class: 'off' }); if (k) sq.set(k, e); return e; }));
     const card = { x, btn, sq, paint() {
-      const { log } = data(), n = W.habitCount(log, x.id, day), st = W.habitStats(log, x.id, x.target, day);
-      for (const [k, e] of sq) e.className = 'l' + W.habitLevel(W.habitCount(log, x.id, k), x.target) + (k === day ? ' now' : '');
+      const { log } = data(), now = W.habitNow(log, x, day), n = now.count, st = W.habitStats(log, x, day);
+      for (const [k, e] of sq) e.className = 'l' + W.habitLevel(W.habitCount(log, x.id, k), x.target) + (k === day ? ' now' : '') + (x.days && !W.habitDue(x, W.dayNo(k)) ? ' rest' : '');
       btn.classList.toggle('on', n >= x.target);
       btn.textContent = x.target > 1 && n < x.target ? `${n}/${x.target}` : '✓';
-      num.textContent = st.streak ? L.streak(st.streak) : L.noStreak; num.className = st.streak ? 'on' : '';
-      stats.textContent = st.total ? L.stats(st.best, st.total) : '';
+      num.textContent = st.streak ? L.span(st.streak, W.habitUnit(x)) : now.off ? L.rest : L.noStreak; num.className = st.streak ? 'on' : '';
+      stats.textContent = [x.per ? L.week(now.got, now.plan) : now.off && st.streak ? L.rest : '', st.total ? L.stats(st.best, st.total) : ''].filter(Boolean).join(' · ');
       card.cursor();
     }, cursor() {
       const k = W.addDays(day, -back), own = cards[pos] === card && document.activeElement === btn;
@@ -1755,8 +1937,8 @@ MODULES.habits.render = (body, ctx) => {
   const configure = () => {
     const d = data(), name = mkText(S.cf.name, it.cfg.name, S.cf.namePh, 40);
     const ed = listEditor(d.habits, x => {
-      const n = mkText(L.name, x.name, L.namePh, 60), t = h('input', { class: 'fi hb-num', type: 'number', min: 1, max: 20, value: x.target, 'aria-label': L.target, title: L.target }), hue = huePicker(x.color);
-      return { el: h('div', { class: 'led-f' }, n, hue.el, t), read: () => ({ id: x.id, name: n.value.trim(), color: hue.read(), target: clamp(parseInt(t.value, 10) || 1, 1, 20) }), focus: () => n.focus() };
+      const n = mkText(L.name, x.name, L.namePh, 60), t = h('input', { class: 'fi hb-num', type: 'number', min: 1, max: 20, value: x.target, 'aria-label': L.target, title: L.target }), hue = huePicker(x.color), when = whenPicker(x);
+      return { el: h('div', { class: 'led-f' }, n, hue.el, when.el, t), read: () => ({ ...x, ...when.read(), id: x.id, name: n.value.trim(), color: hue.read(), target: clamp(parseInt(t.value, 10) || 1, 1, 20) }), focus: () => n.focus() };
     }, () => ({ id: uid(), name: '', color: W.HUES[(ed.read().length * 3 + 4) % 8], target: 1 }), W.HABITS_MAX);
     cfgModal(MODULES.habits.title, [fld(S.cf.name, name), h('h3', { text: L.habits }), h('div', { class: 'note', text: L.hint }), ed.el], () => {
       const old = state.data[id], habits = ed.read().filter(x => x.name), gone = d.habits.filter(x => !habits.some(y => y.id === x.id));
@@ -1777,6 +1959,7 @@ MODULES.habits.render = (body, ctx) => {
     extra: () => data().habits.length ? [{ label: L.stat.menu, hint: '', run: () => openHabitStats(id) }] : [],      // more entries for the tile menu and the command bar
     refresh: draw, configure, destroy: () => { if (ro) ro.disconnect(); hideTip(); },
     tick: () => { const d = W.dayKey(new Date()); if (d !== day) { day = d; back = 0; draw(); } },
+    show: own => { const i = cards.findIndex(c => c.x.id === own); if (i >= 0) pos = i; enterTile(id); if (cards[pos] && root.scrollIntoView) cards[pos].btn.scrollIntoView({ block: 'nearest' }); },
     enter: () => { const b = cards.length ? cards[pos].btn : root.querySelector('.chip'); if (!b) return false; inner = id; b.focus(); if (cards.length) cards[pos].cursor(); },
   };
 };
@@ -2964,6 +3147,8 @@ function commands() {
   const add = (label, hint, run, only) => c.push({ label, hint, kind: 'cmd', color: 'var(--hot)', score: 0, run, only });
   state.ws.forEach((w, i) => add(S.cmdWs(w.name), String(i + 1), () => switchWs(i)));
   Object.keys(MODULES).forEach(t => add(S.cmdAdd(MODULES[t].title), S.moduleWord, () => addTile(t)));
+  add(S.nt.title, 'N', openBell);
+  if (W.collect(state).habits.length) add(S.rv.short, '', () => openReview());
   add(S.cmdEdit, 'E', toggleEdit);
   add(S.cmdPack, '', autopack);
   add(S.cmdTimerToggle, 'Space', timerToggle);
@@ -3241,7 +3426,11 @@ function openSettings() {
     else api.permissions.remove({ permissions: ['sessions'] }).catch(() => {});
   });
 
+  const nc = W.notifyCfg(s.notify), nf = Object.fromEntries([...W.NOTIFY_KINDS, 'badge'].map(k => [k, mkChk(nc[k])]));
+  const nfHour = mkSel(S.setNotifyHour, Array.from({ length: 24 }, (_, i) => [i, pad(i) + ':00']), nc.hour);
+
   const apply = () => {
+    s.notify = { ...s.notify, ...Object.fromEntries(Object.entries(nf).map(([k, c]) => [k, c.checked])), hour: +nfHour.value };
     s.place = f.place.value.trim() || s.place;
     s.lat = parseFloat(f.lat.value) || s.lat; s.lon = parseFloat(f.lon.value) || s.lon;
     s.focusMin = clamp(parseInt(f.focusMin.value, 10) || 25, 1, 180); s.breakMin = clamp(parseInt(f.breakMin.value, 10) || 5, 1, 60);
@@ -3249,7 +3438,7 @@ function openSettings() {
     s.bgFit = fit.value; s.bgSharpen = sharpen.checked;
     s.focusPage = focusBox.checked; s.focusForget = focusBox.checked && forgetBox.checked;
     if (!state.timer.running) state.timer.remaining = timerLen(state.timer.mode);
-    const done = () => { committed = true; flush(); applyBg(); closeLayer(); renderAll(); toast(S.saved); };
+    const done = () => { committed = true; flush(); applyBg(); closeLayer(); renderAll(); syncBell(); toast(S.saved); };
     if (pendingFile) {
       VEGA.bgstore.put('bg', pendingFile, { name: pendingFile.name, type: pendingFile.type, size: pendingFile.size })
         .then(() => { s.bgLocal = true; if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); done(); })
@@ -3272,6 +3461,7 @@ function openSettings() {
     h('label', { class: 'fr' }, h('span', { text: S.setBgFit }), fit),
     h('label', { class: 'fr' }, h('span', { text: S.setBgSharpen }), h('span', { class: 'row' }, sharpen)),
     bgInfo,
+    h('h3', { id: 'set-notify', text: S.setNotify }), W.NOTIFY_KINDS.map(k => chkRow(S.notifyKinds[k], nf[k])), fld(S.setNotifyHour, nfHour), h('div', { class: 'note', text: S.notifyHourNote }), isExt ? chkRow(S.setBadge, nf.badge) : null,
     isExt ? h('h3', { text: S.setNewTab }) : null,
     isExt ? h('label', { class: 'fr' }, h('span', { text: S.setFocusPage }), h('span', { class: 'row' }, focusBox)) : null,
     isExt ? h('label', { class: 'fr' }, h('span', { text: S.setFocusForget }), h('span', { class: 'row' }, forgetBox)) : null,
@@ -3394,6 +3584,7 @@ document.addEventListener('keydown', e => {
   switch (e.code) {
     case 'KeyR': e.preventDefault(); return setMode(mode === 'resize' ? 'normal' : 'resize');
     case 'KeyE': e.preventDefault(); return toggleEdit();
+    case 'KeyN': e.preventDefault(); return openBell();
     case 'KeyA': e.preventDefault(); return openPalette(S.addModule + ' ');
     case 'KeyX': e.preventDefault(); return focusId && removeTile(focusId);
     case 'KeyM': { e.preventDefault(); const rec = tiles.get(focusId); return rec && openTileMenu(focusId, rec.el.querySelector('.tmn')); }
@@ -3410,9 +3601,10 @@ document.addEventListener('keydown', e => {
 /* ═════════════ the toolbar popup and Preferences reuse an open VEGA tab instead of opening another ═════════════ */
 if (isExt && api.runtime.onMessage) {
   api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-    if (!msg || (msg.type !== 'vega:open-settings' && msg.type !== 'vega:focus')) return undefined;
+    if (!msg || !['vega:open-settings', 'vega:focus', 'vega:go'].includes(msg.type)) return undefined;
     if (msg.visibleOnly && document.visibilityState !== 'visible') return undefined;   // let the visible tab answer
     if (msg.type === 'vega:open-settings') openSettings();
+    if (msg.type === 'vega:go') { syncIn(); goTo(String(msg.to)); }
     Promise.resolve(api.tabs && api.tabs.getCurrent ? api.tabs.getCurrent() : null)
       .then(t => sendResponse(t ? { tabId: t.id, windowId: t.windowId } : {}))
       .catch(() => sendResponse({}));
@@ -3455,6 +3647,8 @@ focusPageFix();
 renderAll();
 tickAll();
 if (/[?&#]settings\b/.test(location.search + location.hash)) { history.replaceState(null, '', location.pathname); openSettings(); }
+{ const m = /[?&]go=([^&#]+)/.exec(location.search); if (m) { history.replaceState(null, '', location.pathname); try { goTo(decodeURIComponent(m[1])); } catch { /* a broken address */ } } }
+setTimeout(syncBell, 0);                                             // after the first paint
 setInterval(() => { syncIn(); tickAll(); }, 1000);
 addEventListener('storage', e => { if (e.key === KEY) syncIn(); });
 addEventListener('pageshow', e => { if (e.persisted) syncIn(); });   // back from the back/forward cache: storage events were missed

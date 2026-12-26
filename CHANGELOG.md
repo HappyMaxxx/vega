@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.0
+
+### Added
+- **Notifications.** A bell in the footer (or `N`) shows what needs you: a streak to keep tonight, a week that can only be saved today, dates on the goal map, countdowns, streak milestones, the weekly review. Mark a habit done right there. They are worked out from your board, so doing the thing makes its notification go away everywhere by itself. Choose the kinds and the evening hour in Settings.
+- **Notifications tile**, the same list on the board.
+- **Toolbar button:** the popup now shows today's habits, which you can tick without opening a tab, and the notifications. The button carries the number of new ones; it is brought up to date whenever a VEGA page or the popup is open.
+- **Habits: flexible schedules.** Every day, weekdays, chosen days, or 1 to 6 times a week. Rest days neither break a streak nor count against you, and "n times a week" is judged by whole weeks. Statistics, streaks and advice all follow the schedule, and a daily habit you really keep a few times a week is offered that plan.
+- **Goal map: track an action as a habit.** One button turns "Train 3 × a week" into a habit with that schedule (English or Ukrainian wording) in the colour of its area. Its week shows as a bar on the map, and it can be marked from there.
+- **Weekly review:** the week day by day, what went well, what slipped, one thing to change, and what was finished or is coming up on the goal map. From the bell, the popup or the command bar; arrow keys go through past weeks.
+
+### Changed
+- Changing a habit's schedule judges its whole history by the new one.
+- Finished goal actions now remember the day they were finished.
+
+No new permissions.
+
 ## 0.8.1
 
 ### Added

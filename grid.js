@@ -23,6 +23,7 @@ const META = {
   rss:       { def: [4, 4], min: [2, 2], max: [8, 16] },
   goals:     { def: [6, 6], min: [2, 2], max: [12, 12] },
   habits:    { def: [4, 4], min: [2, 2], max: [12, 12] },
+  inbox:     { def: [4, 4], min: [2, 2], max: [8, 12] },
 };
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));

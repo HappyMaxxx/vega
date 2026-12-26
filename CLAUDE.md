@@ -65,6 +65,7 @@ list of standing constraints, not a replacement for them.
 | `app.js` | the bulk of the app: grid rendering, tile lifecycle, command bar, undo, all widget `render()` implementations (`MODULES.<type>.render`) |
 | `grid.js` | grid engine (placement, collision, resize) + `META` (per-widget-type default/min/max size — this is what makes a new widget type auto-register everywhere) |
 | `widgets.js` | **pure** widget logic, DOM-free, Node + browser dual-compatible (`require`/`module.exports`). Parsing, config validation/sanitizing (`*Cfg` functions), merging — anything unit-testable without a DOM goes here. A hygiene test fails if this file touches `document`/`window` or contains Cyrillic. |
+| `notices.js` | the notification list and today's habits as elements, shared by the page and the toolbar popup |
 | `strings.js` | every user-visible string (`S.*`), plus `S.mod` (widget type → display name) |
 | `state.js` | storage shape, `normalize()` (migration), load/save |
 | `geo.js` | geography data (oblast/raion boundaries etc. for the alerts widget) |
@@ -187,10 +188,19 @@ mandala chart) and Habits (`habits`). Pure logic is in `widgets.js`
 colour dots are `huePicker` in `app.js`. User content lives in
 `state.data[tileId]`, not in `cfg`. No new permissions.
 
-0.8.1 is not yet committed: the Habits statistics page
+0.8.1 shipped (commit `ab1626d`): the Habits statistics page
 (`openHabitStats`, `statBars` in `app.js`; `habitReport`, `habitAdvice` in
 `widgets.js`) and a generic `extra()` widget hook for tile-menu entries.
-No new permissions, no data-model changes. `zip/vega-0.8.1.zip` is built.
+No new permissions, no data-model changes.
+
+0.9.0 is not yet committed: habit schedules (`habitUnits`, `habitNow` in
+`widgets.js`), goal actions tracked as habits (`trackGoal` in `app.js`), the
+weekly review (`weekReview`, `openReview`) and notifications (`notices` in
+`widgets.js`, drawing in `notices.js`, bell and tile in `app.js`, popup).
+Notifications are computed, never stored; only seen/cleared ids are saved.
+No new permissions. `zip/vega-0.9.0.zip` is built. The user is holding all
+versions since 0.7.4 back for one big release: keep building them, do not
+push to publish.
 
 Next up, per `docs/WIDGETS.md`'s Planned section / Checklist (unscheduled,
 pick based on what the user asks for next): more outage sources, GitHub

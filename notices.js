@@ -1,0 +1,89 @@
+/* The notification list, drawn the same way by the board (bell, tile) and the toolbar popup. What to show comes from
+   W.notices(); this file only turns it into elements and passes clicks and keys on to whoever put it on screen. */
+(function (g) {
+'use strict';
+const { S, w: W } = g.VEGA, L = S.nt;
+
+const ICONS = {
+  bell: 'M8 2a4 4 0 0 0-4 4v3l-1.5 2.5h11L12 9V6a4 4 0 0 0-4-4zM6.5 13.8a1.7 1.7 0 0 0 3 0',
+  flame: 'M8 1.5c.5 3 4 4.4 4 8a4 4 0 0 1-8 0c0-1.8.9-2.9 1.8-3.8.3 1.1.8 1.6 1.4 1.9C7 5.5 7 3.5 8 1.5z',
+  check: 'M3 8.5l3.2 3.2L13 4.5', flag: 'M4 14.5v-12h8.5l-2.2 3 2.2 3H4',
+  day: 'M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2v3M10.5 2v3', bars: 'M3 13.5v-4M8 13.5v-10M13 13.5V7',
+  star: 'M8 2l1.8 3.9 4.2.5-3.1 2.9.8 4.2L8 11.4l-3.7 2.1.8-4.2L2 6.4l4.2-.5z', gear: 'M2.5 5h6M12 5h1.5M2.5 11H4M7.5 11h6M10.3 3.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6zM5.7 9.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z',
+};
+const KIND_ICON = { must: 'flame', risk: 'flame', open: 'check', late: 'flag', today: 'flag', soon: 'flag', event: 'day', week: 'bars', win: 'star' };
+function icon(name) {
+  const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+  s.setAttribute('viewBox', '0 0 16 16'); s.setAttribute('class', 'ic'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', ICONS[name]);
+  s.append(p); return s;
+}
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (tag === 'button') e.type = 'button'; return e; }
+
+const words = n => L.text[n.kind]({ ...n, name: n.x && n.x.name });
+// Where "open" leads, as text: it also travels in a message or an address when the popup asks a tab to go there.
+const target = n => n.kind === 'week' ? 'week:' + n.monday : `tile:${n.tile}:${n.own || n.key || ''}`;
+const canMark = n => ['must', 'risk'].includes(n.kind) || (n.kind === 'open' && n.one);
+
+// on: { open(n), mark(n), dismiss(n) }
+function list(items, on) {
+  const ul = el('ul', 'nt');
+  ul.append(...items.map(n => {
+    const li = el('li', 'nt-i' + (n.fresh ? ' fresh' : '')), [title, text] = words(n), main = el('button', 'nt-b'), txt = el('span', 'nt-x');
+    li.dataset.id = n.id; li.style.setProperty('--c', `var(--${n.hue})`);
+    txt.append(el('b', '', title), el('span', '', text)); main.append(icon(KIND_ICON[n.kind]), txt);
+    main.addEventListener('click', () => on.open(n));
+    li.append(main);
+    if (canMark(n)) { const more = (n.x ? n.x.target : n.target) > 1, b = el('button', 'nt-d', more ? '+1' : L.mark); b.title = L.markHint; b.setAttribute('aria-label', `${L.mark}: ${n.x ? n.x.name : n.names[0]}`); b.addEventListener('click', () => on.mark(n)); li.append(b); }
+    const x = el('button', 'nt-c', '×'); x.title = L.clearHint; x.setAttribute('aria-label', `${L.clear}: ${title}`); x.addEventListener('click', () => on.dismiss(n)); li.append(x);
+    return li;
+  }));
+  ul.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const li = e.target.closest('.nt-i'), i = [...ul.children].indexOf(li), n = items[i];
+    if (!n) return;
+    const go = e.code === 'ArrowDown' || e.code === 'KeyJ' ? 1 : e.code === 'ArrowUp' || e.code === 'KeyK' ? -1 : 0;
+    if (go) { const to = ul.children[i + go]; if (to) { e.preventDefault(); e.stopPropagation(); to.firstChild.focus(); } }
+    else if (e.code === 'KeyD' && canMark(n)) { e.preventDefault(); on.mark(n); }
+    else if (e.code === 'Delete' || e.code === 'Backspace' || e.code === 'KeyX') { e.preventDefault(); on.dismiss(n); }
+  });
+  return ul;
+}
+// After an action the list is drawn again: keep the keyboard on the same row, or on the one that took its place.
+const rowOf = box => [...box.querySelectorAll('.nt-i')].findIndex(li => li.contains(document.activeElement));
+const focusRow = (box, i) => { const r = box.querySelectorAll('.nt-i'), li = r[Math.min(i, r.length - 1)]; if (li) li.firstChild.focus(); return !!li; };
+
+// Today's habits as buttons: one click marks. on(x) gets the habit.
+function habits(state, now, on) {
+  const { habits: all, log } = W.collect(state), today = W.dayKey(now), box = el('div', 'nt-h');
+  for (const x of all) {
+    const n = W.habitNow(log, x, today);
+    if (!n.done && !n.due) continue;
+    const b = el('button', 'nt-hb' + (n.done ? ' on' : '')), k = el('i', '', n.done ? '✓' : x.target > 1 ? `${n.count}/${x.target}` : '');
+    b.dataset.id = x.id; b.style.setProperty('--c', `var(--${x.color})`); b.setAttribute('aria-pressed', String(n.done));
+    b.append(k, el('span', '', x.name)); if (x.per) b.append(el('small', '', `${n.got}/${n.plan}`));
+    b.title = x.per ? S.hb.week(n.got, n.plan) : x.name; b.addEventListener('click', () => on(x));
+    box.append(b);
+  }
+  return box;
+}
+// One more for today, straight in the saved data (`state` is changed in place).
+function bump(state, tile, own, today) {
+  const d = W.habitsData(state.data && state.data[tile]), x = d.habits.find(i => i.id === own);
+  if (!x) return false;
+  state.data[tile] = { ...state.data[tile], log: W.habitBump(d.log, own, today, x.target) };
+  return true;
+}
+// The number on the toolbar button. It is set by whatever VEGA page is open, so it costs no permission and no background script.
+let shown = null;
+function badge(api, n) {
+  const a = api && api.action, text = n ? String(n) : '';
+  if (!a || !a.setBadgeText || shown === text) return;
+  shown = text;
+  const quiet = p => { if (p && p.catch) p.catch(() => {}); }, css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  try {
+    quiet(a.setBadgeText({ text }));
+    if (text && css('--hot').startsWith('#')) { quiet(a.setBadgeBackgroundColor({ color: css('--hot') })); if (a.setBadgeTextColor && css('--on-hot').startsWith('#')) quiet(a.setBadgeTextColor({ color: css('--on-hot') })); }
+  } catch { /* the badge is a nicety */ }
+}
+g.VEGA.notices = { icon, words, target, list, rowOf, focusRow, habits, bump, badge };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
